@@ -71,6 +71,23 @@ if (!fs.existsSync(DATA_DIR)) {
 }
 
 const DB_PATH = path.join(DATA_DIR, 'machadka.sqlite');
+
+/**
+ * Soo celinta database (online): haddii fayl la yiraahdo "restore.sqlite" lagu shubo DATA_DIR,
+ * marka server-ku kaco wuxuu noqonayaa database-ka cusub. Kii hore waa la kaydiyaa (backup).
+ */
+(function restoreDatabaseIfProvided() {
+  const restorePath = path.join(DATA_DIR, 'restore.sqlite');
+  if (!fs.existsSync(restorePath)) return;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  if (fs.existsSync(DB_PATH)) fs.renameSync(DB_PATH, path.join(DATA_DIR, `before-restore-${stamp}.sqlite`));
+  for (const ext of ['-wal', '-shm']) {
+    if (fs.existsSync(DB_PATH + ext)) fs.rmSync(DB_PATH + ext);
+  }
+  fs.renameSync(restorePath, DB_PATH);
+  console.log('[Machadka Qardho SMS] Database-ka waa laga soo celiyay restore.sqlite.');
+})();
+
 export const db = new DatabaseSync(DB_PATH);
 
 db.exec(`
@@ -492,7 +509,7 @@ const STANDARD_ACCOUNTS: Array<{
     id: 'USR-ADMIN-01',
     username: 'admin',
     email: 'admin@machadkakhadiija.edu.so',
-    password: process.env.SEED_SUPER_ADMIN_PASS || 'Admin@2026',
+    password: process.env.SEED_SUPER_ADMIN_PASS || 'admin',
     fullName: 'Sheekh Maxamed Cali (Super Admin)',
     role: 'Super Admin',
   },
@@ -500,7 +517,7 @@ const STANDARD_ACCOUNTS: Array<{
     id: 'USR-MAAMUL-01',
     username: 'maamul',
     email: 'maamul@machadkakhadiija.edu.so',
-    password: process.env.SEED_ADMIN_PASS || 'Maamul@2026',
+    password: process.env.SEED_ADMIN_PASS || 'admin',
     fullName: 'Maamule Axmed Jaamac',
     role: 'Administrator',
   },
@@ -508,7 +525,7 @@ const STANDARD_ACCOUNTS: Array<{
     id: 'USR-ACAD-01',
     username: 'academic',
     email: 'academic@machadkakhadiija.edu.so',
-    password: process.env.SEED_ACADEMIC_PASS || 'Acad@2026',
+    password: process.env.SEED_ACADEMIC_PASS || 'admin',
     fullName: 'Ustaad Cabdiraxmaan Faarax',
     role: 'Academic Manager',
   },
@@ -516,7 +533,7 @@ const STANDARD_ACCOUNTS: Array<{
     id: 'USR-ACC-01',
     username: 'accountant',
     email: 'accountant@machadkakhadiija.edu.so',
-    password: process.env.SEED_ACCOUNTANT_PASS || 'Acc@2026',
+    password: process.env.SEED_ACCOUNTANT_PASS || 'admin',
     fullName: 'Xisaabiye Amina Maxamuud',
     role: 'Accountant',
   },
@@ -524,7 +541,7 @@ const STANDARD_ACCOUNTS: Array<{
     id: 'USR-HR-01',
     username: 'hr',
     email: 'hr@machadkakhadiija.edu.so',
-    password: process.env.SEED_HR_PASS || 'Hr@2026',
+    password: process.env.SEED_HR_PASS || 'admin',
     fullName: 'HR Cabdikariin Yuusuf',
     role: 'HR Manager',
   },
@@ -532,7 +549,7 @@ const STANDARD_ACCOUNTS: Array<{
     id: 'USR-REC-01',
     username: 'reception',
     email: 'reception@machadkakhadiija.edu.so',
-    password: process.env.SEED_RECEPTION_PASS || 'Rec@2026',
+    password: process.env.SEED_RECEPTION_PASS || 'admin',
     fullName: 'Xaliimo Cismaan (Reception)',
     role: 'Receptionist',
   },
@@ -540,14 +557,14 @@ const STANDARD_ACCOUNTS: Array<{
     id: 'USR-INST-01',
     username: 'institute',
     email: 'institute@machadkakhadiija.edu.so',
-    password: process.env.SEED_INSTITUTE_PASS || 'Inst@2026',
+    password: process.env.SEED_INSTITUTE_PASS || 'admin',
     fullName: 'Maamulka Machadka Khadiija (Institute)',
     role: 'Institute',
   },
 ];
 
 export function syncTeacherUserAccounts(teachersList: Teacher[]): void {
-  const defaultTeacherPass = process.env.SEED_TEACHER_PASS || 'Teacher@2026';
+  const defaultTeacherPass = process.env.SEED_TEACHER_PASS || 'admin';
   const insertStmt = db.prepare(`
     INSERT OR IGNORE INTO user_accounts (
       id, username, email, passwordHash, fullName, role, photoUrl,
@@ -598,7 +615,7 @@ export function syncParentAccountForStudent(stu: {
 }): void {
   const cleanPhone = (stu.guardianPhone || '').trim();
   const parUsername = `par-${stu.rollNumber || stu.id}`.toLowerCase();
-  const defaultParentPass = process.env.SEED_PARENT_PASS || 'Parent@2026';
+  const defaultParentPass = process.env.SEED_PARENT_PASS || 'admin';
 
   const existingByPhoneOrUser = db
     .prepare(
@@ -667,7 +684,9 @@ export function ensureStandardizedAccountsAndPolicies(): void {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, 'Active')
   `);
 
-  for (const acc of STANDARD_ACCOUNTS) {
+  // Marka xogta dhabta ah la bilaabay (seed_disabled), akoonnada caadiga ah dib looma abuuro
+  const standardAccounts = getKv<boolean>('seed_disabled', false) ? [] : STANDARD_ACCOUNTS;
+  for (const acc of standardAccounts) {
     const byUsername = db
       .prepare('SELECT * FROM user_accounts WHERE lower(username) = lower(?)')
       .get(acc.username) as DbUserRow | undefined;
@@ -714,14 +733,14 @@ export function ensureStandardizedAccountsAndPolicies(): void {
 
   // 3. Ensure active students have bcrypt accounts & grouped parent accounts
   const allStudents = db.prepare('SELECT * FROM students WHERE isDeleted = 0').all() as unknown as DbStudentRow[];
-  const defaultStudentPass = process.env.SEED_STUDENT_PASS || 'machad@123';
-  const defaultParentPass = process.env.SEED_PARENT_PASS || 'Parent@2026';
+  const defaultStudentPass = process.env.SEED_STUDENT_PASS || 'admin';
+  const defaultParentPass = process.env.SEED_PARENT_PASS || 'admin';
 
   const insertStudentAccStmt = db.prepare(`
     INSERT OR IGNORE INTO user_accounts (
       id, username, email, passwordHash, fullName, role, photoUrl,
       linkedStudentId, mustChangePassword, tokenVersion, status
-    ) VALUES (?, ?, ?, ?, ?, 'Student', ?, ?, 1, 1, 'Active')
+    ) VALUES (?, ?, ?, ?, ?, 'Student', ?, ?, 0, 1, 'Active')
   `);
 
   for (const s of allStudents) {
@@ -787,10 +806,11 @@ export function ensureStandardizedAccountsAndPolicies(): void {
 }
 
 export function seedDatabaseIfEmpty(): void {
+  const seedDisabled = getKv<boolean>('seed_disabled', false);
   const studentCount = (db.prepare('SELECT COUNT(*) as cnt FROM students').get() as { cnt: number }).cnt;
   const userCount = (db.prepare('SELECT COUNT(*) as cnt FROM user_accounts').get() as { cnt: number }).cnt;
 
-  if (studentCount === 0) {
+  if (studentCount === 0 && !seedDisabled) {
     const insertStudentStmt = db.prepare(`
       INSERT INTO students (
         id, rollNumber, fullName, arabicName, gender, birthDate, classId, section, shift,
@@ -859,11 +879,11 @@ export function seedDatabaseIfEmpty(): void {
   for (const [k, v] of kvDefaults) {
     const exists = db.prepare('SELECT 1 FROM kv_store WHERE key = ?').get(k);
     if (!exists) {
-      setKv(k, v);
+      setKv(k, seedDisabled && Array.isArray(v) && k !== 'rbacPolicies' ? [] : v);
     }
   }
 
-  if (userCount === 0) {
+  if (userCount === 0 && !seedDisabled) {
     const insertUserStmt = db.prepare(`
       INSERT OR IGNORE INTO user_accounts (
         id, username, email, passwordHash, fullName, role, photoUrl,
@@ -878,7 +898,7 @@ export function seedDatabaseIfEmpty(): void {
         u.id,
         u.username,
         u.email,
-        hashPassword(matchedStd?.password || u.password || 'Admin@2026'),
+        hashPassword(matchedStd?.password || u.password || 'admin'),
         u.fullName,
         u.role,
         u.photoUrl || null,
@@ -896,7 +916,7 @@ export function seedDatabaseIfEmpty(): void {
   ensureStandardizedAccountsAndPolicies();
 
   const auditCount = (db.prepare('SELECT COUNT(*) as cnt FROM audit_logs').get() as { cnt: number }).cnt;
-  if (auditCount === 0) {
+  if (auditCount === 0 && !seedDisabled) {
     for (const log of initialAuditLogs) {
       insertAuditLog({
         ...log,
@@ -906,7 +926,7 @@ export function seedDatabaseIfEmpty(): void {
     }
   }
   const staffAttCount = (db.prepare('SELECT COUNT(*) as cnt FROM staff_attendance').get() as { cnt: number }).cnt;
-  if (staffAttCount === 0) {
+  if (staffAttCount === 0 && !seedDisabled) {
     const todayDate = new Date().toISOString().substring(0, 10);
     const insertStaffAttStmt = db.prepare(`
       INSERT INTO staff_attendance (
@@ -979,7 +999,7 @@ export function createStudentWithAccount(
   const issueDate = studentInput.idCardIssueDate || studentInput.admissionDate || new Date().toISOString().substring(0, 10);
   const expiryDate = studentInput.idCardExpiryDate || calculateSixYearExpiry(issueDate);
   const uniqueUsername = generateMachadStudentUsername(newId);
-  const initialPassword = 'machad@123';
+  const initialPassword = 'admin';
 
   db.prepare(`
     INSERT INTO students (
@@ -1072,6 +1092,52 @@ export type {
   RbacPermissionPolicy,
 };
 
+/**
+ * Hal mar: tirtir dhammaan xogta tijaabada si xog dhab ah loo geliyo.
+ * Waxaa la hayaa: akoonnada 'admin' (Khadar) iyo 'institute', settings-ka iyo RBAC.
+ * Ka hor tirtirka waxaa la sameeyaa backup: data/backup-before-wipe-YYYY-MM-DD.sqlite
+ */
+function wipeAllDataOnce(): void {
+  if (getKv<boolean>('data_wipe_2026_12_v1', false)) return;
+
+  const backupPath = path.join(DATA_DIR, `backup-before-wipe-${new Date().toISOString().slice(0, 10)}.sqlite`);
+  try {
+    if (!fs.existsSync(backupPath)) {
+      db.exec(`VACUUM INTO '${backupPath.replace(/'/g, "''")}'`);
+    }
+  } catch (err) {
+    console.error('[Machadka Qardho SMS] Backup-ka wuu fashilmay, tirtirka waa la joojiyay:', err);
+    return;
+  }
+
+  const emptyCollections = [
+    'classes', 'subjects', 'teachers', 'attendance', 'exams', 'marks',
+    'feeStructures', 'invoices', 'payments', 'incomes', 'expenses', 'staff',
+    'leaveRequests', 'payroll', 'timetable', 'announcements', 'tickets',
+  ];
+
+  db.exec('BEGIN');
+  try {
+    db.exec(`
+      DELETE FROM exam_cards;
+      DELETE FROM exam_card_batches;
+      DELETE FROM staff_attendance;
+      DELETE FROM audit_logs;
+      DELETE FROM students;
+    `);
+    db.prepare("DELETE FROM user_accounts WHERE lower(username) NOT IN ('admin', 'institute')").run();
+    for (const key of emptyCollections) setKv(key, []);
+    setKv('seed_disabled', true);
+    setKv('data_wipe_2026_12_v1', true);
+    db.exec('COMMIT');
+    console.log(`[Machadka Qardho SMS] Xogta tijaabada waa la tirtiray. Backup: ${backupPath}`);
+  } catch (err) {
+    db.exec('ROLLBACK');
+    console.error('[Machadka Qardho SMS] Tirtirka wuu fashilmay, waxba lama beddelin:', err);
+  }
+}
+wipeAllDataOnce();
+
 seedDatabaseIfEmpty();
 
 /**
@@ -1100,3 +1166,246 @@ function applyAdminPasswordResetFromEnv(): void {
   console.log(`[Machadka Qardho SMS] Password reset applied for "${username}". Remove ADMIN_RESET_PASSWORD now.`);
 }
 applyAdminPasswordResetFromEnv();
+
+/**
+ * One-time: set EVERY account's password to "admin" (test system).
+ * Runs once (flag stored in kv_store). To run it again, delete the
+ * kv_store row with key 'credentials_all_admin_v1'.
+ */
+function applyUniformTestPasswords(): void {
+  if (getKv<boolean>('credentials_all_admin_v1', false)) return;
+  const hash = hashPassword('admin');
+  const result = db
+    .prepare("UPDATE user_accounts SET passwordHash = ?, mustChangePassword = 0, tokenVersion = tokenVersion + 1")
+    .run(hash);
+  setKv('credentials_all_admin_v1', true);
+  console.log(`[Machadka Qardho SMS] Password "admin" set for ${result.changes} accounts.`);
+}
+applyUniformTestPasswords();
+
+/**
+ * Hal mar: abuur fasallada Machadka (Xadaano, Fasalka 4aad-8aad, Mustawaha 1aad-6aad),
+ * mid kasta laba xilli: Subax (صباحي) iyo Galab (مسائي).
+ * Fasal hore u jira (isku magac + xilli) lama labalaabo.
+ */
+function setupInstituteClassesOnce(): void {
+  if (getKv<boolean>('classes_setup_2026_12_v1', false)) return;
+  const levels = [
+    'الحضانة',
+    'الصف الرابع',
+    'الصف الخامس',
+    'الصف السادس',
+    'الصف السابع',
+    'الصف الثامن',
+    'المستوى الأول الثانوي',
+    'المستوى الثاني الثانوي',
+    'المستوى الثالث الثانوي',
+    'المستوى الرابع الثانوي',
+    'المستوى الخامس الثانوي',
+    'المستوى السادس الثانوي',
+  ];
+  const settings = getKv<{ academicYear?: string }>('settings', {});
+  const academicYear = settings.academicYear || '2026-2027';
+  const existing = getKv<SchoolClass[]>('classes', []);
+  const next: SchoolClass[] = [...existing];
+  let n = 0;
+  levels.forEach((name, i) => {
+    (['Subax', 'Galab'] as const).forEach((shift) => {
+      const dup = next.some((c) => c.name.trim() === name && (c.shift || 'Subax') === shift);
+      if (dup) return;
+      next.push({
+        id: `CLS-${String(i + 1).padStart(2, '0')}-${shift === 'Subax' ? 'S' : 'G'}`,
+        name,
+        section: 'A',
+        shift,
+        roomNumber: '',
+        capacity: 40,
+        classTeacherId: '',
+        academicYear,
+      });
+      n++;
+    });
+  });
+  setKv('classes', next);
+  setKv('classes_setup_2026_12_v1', true);
+  console.log(`[Machadka Qardho SMS] ${n} fasal ayaa la abuuray.`);
+}
+setupInstituteClassesOnce();
+
+/**
+ * Hal mar: soo geli ardayda ku jirta data/import-ardayda-2026-12.json
+ * (185 arday oo laga keenay CSV-yadii hore). Ardayga isku magac iyo fasal ah lama labalaabo.
+ */
+function importStudentsFileOnce(): void {
+  const FLAG = 'students_import_2026_12_v1';
+  if (getKv<boolean>(FLAG, false)) return;
+  const file = path.join(DATA_DIR, 'import-ardayda-2026-12.json');
+  if (!fs.existsSync(file)) return;
+
+  type ImportRow = {
+    className: string;
+    shift: 'Subax' | 'Galab';
+    fullName: string;
+    gender: 'Male' | 'Female';
+    guardianName: string;
+    guardianPhone: string;
+    guardianRelation: string;
+    guardianAddress: string;
+    notes: string;
+  };
+  let list: ImportRow[] = [];
+  try {
+    list = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    console.error('[Machadka Qardho SMS] Faylka ardayda lama akhrin karo:', err);
+    return;
+  }
+
+  const classes = getKv<SchoolClass[]>('classes', []);
+  const today = new Date().toISOString().substring(0, 10);
+  let added = 0;
+  let skipped = 0;
+  const missingClasses = new Set<string>();
+
+  db.exec('BEGIN');
+  try {
+    for (const s of list) {
+      const cls = classes.find((c) => c.name.trim() === s.className && (c.shift || 'Subax') === s.shift);
+      if (!cls) {
+        missingClasses.add(`${s.className} (${s.shift})`);
+        continue;
+      }
+      const dup = db
+        .prepare('SELECT 1 FROM students WHERE isDeleted = 0 AND lower(fullName) = lower(?) AND classId = ?')
+        .get(s.fullName, cls.id);
+      if (dup) {
+        skipped++;
+        continue;
+      }
+      const { student } = createStudentWithAccount({
+        rollNumber: '',
+        fullName: s.fullName,
+        arabicName: '',
+        gender: s.gender,
+        birthDate: '',
+        classId: cls.id,
+        section: cls.section,
+        shift: cls.shift || s.shift,
+        admissionDate: today,
+        status: 'Active',
+        photoUrl: '',
+        bloodGroup: 'O+',
+        guardianName: s.guardianName,
+        guardianPhone: s.guardianPhone,
+        guardianRelation: s.guardianRelation,
+        guardianAddress: s.guardianAddress,
+        emergencyContact: s.guardianPhone,
+        notes: s.notes,
+      } as unknown as Parameters<typeof createStudentWithAccount>[0]);
+      db.prepare("UPDATE user_accounts SET mustChangePassword = 0 WHERE linkedStudentId = ? AND role = 'Student'").run(
+        student.id
+      );
+      added++;
+    }
+    if (missingClasses.size === 0) setKv(FLAG, true);
+    db.exec('COMMIT');
+    console.log(
+      `[Machadka Qardho SMS] Ardayda: ${added} la geliyay, ${skipped} hore u jiray.` +
+        (missingClasses.size ? ` Fasallo la waayay: ${Array.from(missingClasses).join(', ')}` : '')
+    );
+  } catch (err) {
+    db.exec('ROLLBACK');
+    console.error('[Machadka Qardho SMS] Soo gelinta ardayda way fashilantay, waxba lama beddelin:', err);
+  }
+}
+importStudentsFileOnce();
+
+/**
+ * Hal mar: Mustawaha 4aad (المستوى الرابع الثانوي) waa Galab, ma aha Subax.
+ * Haddii ardaydaas hore loogu geliyay fasalka Subax, u wareeji fasalka Galab.
+ */
+function fixMustawaha4ShiftOnce(): void {
+  const FLAG = 'fix_mustawaha4_galab_v1';
+  if (getKv<boolean>(FLAG, false)) return;
+  const file = path.join(DATA_DIR, 'import-ardayda-2026-12.json');
+  if (!fs.existsSync(file)) return;
+  const LEVEL = 'المستوى الرابع الثانوي';
+  const classes = getKv<SchoolClass[]>('classes', []);
+  const subax = classes.find((c) => c.name.trim() === LEVEL && (c.shift || 'Subax') === 'Subax');
+  const galab = classes.find((c) => c.name.trim() === LEVEL && c.shift === 'Galab');
+  if (!subax || !galab) return;
+  const names = (JSON.parse(fs.readFileSync(file, 'utf8')) as { className: string; fullName: string }[])
+    .filter((s) => s.className === LEVEL)
+    .map((s) => s.fullName.toLowerCase());
+  const stmt = db.prepare(
+    "UPDATE students SET classId = ?, section = ?, shift = 'Galab', updatedAt = datetime('now') WHERE isDeleted = 0 AND classId = ? AND lower(fullName) = ?"
+  );
+  let moved = 0;
+  for (const n of names) moved += Number(stmt.run(galab.id, galab.section, subax.id, n).changes || 0);
+  setKv(FLAG, true);
+  if (moved) console.log(`[Machadka Qardho SMS] ${moved} arday oo Mustawaha 4aad ah ayaa loo wareejiyay Galab.`);
+}
+fixMustawaha4ShiftOnce();
+
+/**
+ * Hal mar: geli macallimiinta Machadka (Macalimiinta_xogtooda.docx) iyo akoonka Maamulaha.
+ * Macallin kasta wuxuu helayaa akoon (username tch-XX, password admin) via syncTeacherUserAccounts.
+ */
+function importTeachersOnce(): void {
+  const FLAG = 'teachers_import_2026_12_v1';
+  if (getKv<boolean>(FLAG, false)) return;
+
+  const newTeachers: Array<{ fullName: string; phone: string; gender: 'Male' | 'Female'; shift: string }> = [
+    { fullName: 'Xamdi Maxamed Siciid', phone: '907613596', gender: 'Female', shift: 'Labada gelin (Subax & Galab)' },
+    { fullName: 'Saynab C/laahi Omar', phone: '907768873', gender: 'Female', shift: 'Gelinka hore (Subax)' },
+    { fullName: 'Umul Khayr Sheikh Xasan', phone: '907355288', gender: 'Female', shift: 'Gelinka dambe (Galab)' },
+    { fullName: 'Maxamed Abdirashiid Suldaan', phone: '907712179', gender: 'Male', shift: 'Gelinka hore (Subax)' },
+    { fullName: 'Siciid Khalif Boos', phone: '907773396', gender: 'Male', shift: 'Gelinka dambe (Galab)' },
+    { fullName: 'Caynaanshe Siciid Darwiish', phone: '907814768', gender: 'Female', shift: 'Gelinka hore (Subax)' },
+  ];
+
+  const teachersList = getKv<Teacher[]>('teachers', []);
+  let maxNum = teachersList.reduce((max, t) => {
+    const m = /^TCH-(\d+)$/i.exec(t.id);
+    return m ? Math.max(max, Number(m[1])) : max;
+  }, 0);
+  const today = new Date().toISOString().substring(0, 10);
+  let added = 0;
+  for (const t of newTeachers) {
+    if (teachersList.some((x) => x.fullName.trim().toLowerCase() === t.fullName.toLowerCase())) continue;
+    maxNum++;
+    const id = `TCH-${String(maxNum).padStart(2, '0')}`;
+    teachersList.push({
+      id,
+      fullName: t.fullName,
+      arabicName: '',
+      gender: t.gender,
+      phone: t.phone,
+      email: `${id.toLowerCase()}@machadkakhadiija.edu.so`,
+      specialization: `Waqtiga: ${t.shift}`,
+      qualification: '',
+      joiningDate: today,
+      status: 'Active',
+      monthlySalary: 0,
+      weeklyHours: 0,
+    } as Teacher);
+    added++;
+  }
+  setKv('teachers', teachersList);
+  syncTeacherUserAccounts(teachersList);
+  db.prepare("UPDATE user_accounts SET mustChangePassword = 0 WHERE role = 'Teacher'").run();
+
+  // Maamulaha: Axmed Khalif Ceegaag (Administrator)
+  const hasAxmed = db.prepare("SELECT 1 FROM user_accounts WHERE lower(username) = 'axmed'").get();
+  if (!hasAxmed) {
+    db.prepare(`
+      INSERT INTO user_accounts (
+        id, username, email, passwordHash, fullName, role, mustChangePassword, tokenVersion, status
+      ) VALUES (?, 'axmed', ?, ?, ?, 'Administrator', 0, 1, 'Active')
+    `).run('USR-ADM-AXMED', 'axmed@machadkakhadiija.edu.so', hashPassword('admin'), 'Axmed Khalif Ceegaag');
+  }
+
+  setKv(FLAG, true);
+  console.log(`[Machadka Qardho SMS] ${added} macallin ayaa la geliyay; akoonka Maamulaha (axmed) waa diyaar.`);
+}
+importTeachersOnce();

@@ -114,7 +114,23 @@ export const ExamsModule: React.FC = () => {
     endDate: new Date().toISOString().substring(0, 10),
     status: 'Draft',
     description: '',
+    maxMarks: 100,
+    subjectMaxMarks: {},
   });
+
+  // Buundada ugu sarraysa: maaddo gaar ah > imtixaanka > 100
+  const examForMax = exams.find((e) => e.id === selectedExamId);
+  const getMaxFor = (subjectId: string): number => {
+    const v = examForMax?.subjectMaxMarks?.[subjectId] ?? examForMax?.maxMarks ?? 100;
+    return v > 0 ? v : 100;
+  };
+  const gradeFor = (score: number, max: number) => calculateGrade(max > 0 ? (score / max) * 100 : 0);
+  const defaultScoreFor = (subjectId: string) => Math.round(getMaxFor(subjectId) * 0.8);
+
+  // Noocyada imtixaanka ee hore loo sameeyay + kuwa caadiga ah (talo ahaan)
+  const termSuggestions = Array.from(
+    new Set(['Month 1', 'Month 2', 'Mid-Term', 'Final Term', ...exams.map((e) => e.term).filter(Boolean)])
+  );
 
   // Students in selected class
   const classStudents = students.filter(
@@ -168,11 +184,11 @@ export const ExamsModule: React.FC = () => {
       if (existing) {
         scores[st.id] = { score: existing.marksObtained, remarks: existing.remarks || '' };
       } else {
-        scores[st.id] = { score: 80, remarks: 'Dadaal wacan' };
+        scores[st.id] = { score: defaultScoreFor(selectedSubjectId), remarks: 'Dadaal wacan' };
       }
     });
     setLocalScores(scores);
-  }, [selectedExamId, selectedClassId, selectedSubjectId, students, marks]);
+  }, [selectedExamId, selectedClassId, selectedSubjectId, students, marks, exams]);
 
   // Initialize full matrix scores
   useEffect(() => {
@@ -186,14 +202,14 @@ export const ExamsModule: React.FC = () => {
             m.studentId === st.id &&
             m.subjectId === sub.id
         );
-        matrix[st.id][sub.id] = existing ? existing.marksObtained : 80;
+        matrix[st.id][sub.id] = existing ? existing.marksObtained : defaultScoreFor(sub.id);
       });
     });
     setMatrixScores(matrix);
-  }, [selectedExamId, selectedClassId, students, marks, subjects]);
+  }, [selectedExamId, selectedClassId, students, marks, subjects, exams]);
 
   const handleScoreChange = (studentId: string, val: string) => {
-    const num = Math.min(100, Math.max(0, Number(val) || 0));
+    const num = Math.min(getMaxFor(selectedSubjectId), Math.max(0, Number(val) || 0));
     setLocalScores((prev) => ({
       ...prev,
       [studentId]: { ...prev[studentId], score: num },
@@ -209,15 +225,16 @@ export const ExamsModule: React.FC = () => {
 
   const handleSaveMarks = () => {
     const newMarks: ExamMark[] = classStudents.map((s, index) => {
-      const score = localScores[s.id]?.score ?? 80;
+      const score = localScores[s.id]?.score ?? defaultScoreFor(selectedSubjectId);
+      const max = getMaxFor(selectedSubjectId);
       return {
         id: `MRK-${Date.now().toString().slice(-4)}${index}`,
         examId: selectedExamId,
         studentId: s.id,
         subjectId: selectedSubjectId,
         marksObtained: score,
-        maxMarks: 100,
-        grade: calculateGrade(score),
+        maxMarks: max,
+        grade: gradeFor(score, max),
         remarks: localScores[s.id]?.remarks || 'Dadaal wacan',
       };
     });
@@ -226,7 +243,7 @@ export const ExamsModule: React.FC = () => {
   };
 
   const handleMatrixCellChange = (studentId: string, subjectId: string, val: string) => {
-    const num = Math.min(100, Math.max(0, Number(val) || 0));
+    const num = Math.min(getMaxFor(subjectId), Math.max(0, Number(val) || 0));
     setMatrixScores((prev) => ({
       ...prev,
       [studentId]: {
@@ -241,16 +258,17 @@ export const ExamsModule: React.FC = () => {
     let counter = 0;
     classStudents.forEach((st) => {
       classSubjects.forEach((sub) => {
-        const score = matrixScores[st.id]?.[sub.id] ?? 80;
+        const score = matrixScores[st.id]?.[sub.id] ?? defaultScoreFor(sub.id);
+        const max = getMaxFor(sub.id);
         allMarksToSave.push({
           id: `MRK-MTX-${Date.now().toString().slice(-4)}${counter++}`,
           examId: selectedExamId,
           studentId: st.id,
           subjectId: sub.id,
           marksObtained: score,
-          maxMarks: 100,
-          grade: calculateGrade(score),
-          remarks: score >= 50 ? 'Gudbay' : 'Haray',
+          maxMarks: max,
+          grade: gradeFor(score, max),
+          remarks: score >= max * 0.5 ? 'Gudbay' : 'Haray',
         });
       });
     });
@@ -336,7 +354,7 @@ export const ExamsModule: React.FC = () => {
         preview.push({
           studentId: student ? student.id : studentIdentifier,
           studentName: student ? student.fullName : 'Arday Lama Aqoonsan',
-          score: Math.min(100, Math.max(0, score)),
+          score: Math.min(getMaxFor(selectedSubjectId), Math.max(0, score)),
           remarks,
           valid: !!student,
         });
@@ -359,8 +377,8 @@ export const ExamsModule: React.FC = () => {
       studentId: row.studentId,
       subjectId: selectedSubjectId,
       marksObtained: row.score,
-      maxMarks: 100,
-      grade: calculateGrade(row.score),
+      maxMarks: getMaxFor(selectedSubjectId),
+      grade: gradeFor(row.score, getMaxFor(selectedSubjectId)),
       remarks: row.remarks,
     }));
 
@@ -372,13 +390,14 @@ export const ExamsModule: React.FC = () => {
 
   const handleCreateOrUpdateExam = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!examForm.title) return;
+    if (!examForm.title || !examForm.term.trim()) return;
+    const cleaned = { ...examForm, term: examForm.term.trim(), maxMarks: examForm.maxMarks || 100 };
 
     if (editingExam) {
-      updateExam(editingExam.id, examForm);
+      updateExam(editingExam.id, cleaned);
       setEditingExam(null);
     } else {
-      addExam(examForm);
+      addExam(cleaned);
       setIsNewExamOpen(false);
     }
   };
@@ -393,6 +412,8 @@ export const ExamsModule: React.FC = () => {
       endDate: exam.endDate,
       status: exam.status,
       description: exam.description || '',
+      maxMarks: exam.maxMarks ?? 100,
+      subjectMaxMarks: exam.subjectMaxMarks || {},
     });
   };
 
@@ -518,7 +539,7 @@ export const ExamsModule: React.FC = () => {
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xs">
             <div className="p-3 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="font-bold text-slate-800 dark:text-slate-100">
-                Fasalka: {selectedClass?.name} ({selectedClass?.section}) · {selectedClass?.shift || 'Subax'} · Maadada: {selectedSubject?.nameSomali} (Max: 100)
+                Fasalka: {selectedClass?.name} ({selectedClass?.section}) · {selectedClass?.shift || 'Subax'} · Maadada: {selectedSubject?.nameSomali} (Max: {getMaxFor(selectedSubjectId)})
               </div>
 
               <div className="flex items-center gap-2">
@@ -545,7 +566,7 @@ export const ExamsModule: React.FC = () => {
                   <tr className="bg-slate-50/50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
                     <th className="px-4 py-3">Roll / ID</th>
                     <th className="px-4 py-3">Ardayga (Student)</th>
-                    <th className="px-4 py-3 text-center">Buundada (0-100)</th>
+                    <th className="px-4 py-3 text-center">Buundada (0-{getMaxFor(selectedSubjectId)})</th>
                     <th className="px-4 py-3 text-center">Darajada (Grade)</th>
                     <th className="px-4 py-3">Faallo (Remarks)</th>
                   </tr>
@@ -553,7 +574,7 @@ export const ExamsModule: React.FC = () => {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {classStudents.map((student) => {
                     const currentScore = localScores[student.id]?.score ?? 0;
-                    const grade = calculateGrade(currentScore);
+                    const grade = gradeFor(currentScore, getMaxFor(selectedSubjectId));
                     const remarks = localScores[student.id]?.remarks || '';
 
                     return (
@@ -570,7 +591,7 @@ export const ExamsModule: React.FC = () => {
                           <input
                             type="number"
                             min={0}
-                            max={100}
+                            max={getMaxFor(selectedSubjectId)}
                             value={currentScore}
                             onChange={(e) => handleScoreChange(student.id, e.target.value)}
                             className="w-20 px-2 py-1 text-center font-mono-numbers font-bold text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-800 focus:outline-hidden focus:ring-1 focus:ring-[#005A51]"
@@ -695,7 +716,7 @@ export const ExamsModule: React.FC = () => {
                         <span className="block truncate font-bold text-[#005A51] dark:text-teal-300" title={sub.nameSomali}>
                           {sub.nameSomali}
                         </span>
-                        <span className="text-[10px] text-slate-400 block font-normal">{sub.code}</span>
+                        <span className="text-[10px] text-slate-400 block font-normal">{sub.code} · /{getMaxFor(sub.id)}</span>
                       </th>
                     ))}
                     <th className="px-3 py-2 text-center font-bold bg-slate-200/60 dark:bg-slate-700/60 min-w-[70px]">
@@ -709,7 +730,7 @@ export const ExamsModule: React.FC = () => {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {classStudents.map((st) => {
                     let totalObtained = 0;
-                    const maxPossible = classSubjects.length * 100;
+                    const maxPossible = classSubjects.reduce((sum, sub) => sum + getMaxFor(sub.id), 0);
 
                     return (
                       <tr key={st.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors">
@@ -719,7 +740,8 @@ export const ExamsModule: React.FC = () => {
                         </td>
 
                         {classSubjects.map((sub) => {
-                          const currentScore = matrixScores[st.id]?.[sub.id] ?? 80;
+                          const currentScore = matrixScores[st.id]?.[sub.id] ?? defaultScoreFor(sub.id);
+                          const cellMax = getMaxFor(sub.id);
                           totalObtained += currentScore;
 
                           return (
@@ -727,11 +749,11 @@ export const ExamsModule: React.FC = () => {
                               <input
                                 type="number"
                                 min={0}
-                                max={100}
+                                max={cellMax}
                                 value={currentScore}
                                 onChange={(e) => handleMatrixCellChange(st.id, sub.id, e.target.value)}
                                 className={`w-16 px-1.5 py-1 text-center font-mono-numbers font-bold text-xs rounded border transition-colors ${
-                                  currentScore >= 50
+                                  currentScore >= cellMax * 0.5
                                     ? 'bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border-slate-300 dark:border-slate-700'
                                     : 'bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-300 border-red-300 dark:border-red-800'
                                 } focus:outline-hidden focus:ring-1 focus:ring-[#005A51]`}
@@ -1030,6 +1052,8 @@ export const ExamsModule: React.FC = () => {
                     endDate: new Date().toISOString().substring(0, 10),
                     status: 'Draft',
                     description: '',
+                    maxMarks: 100,
+                    subjectMaxMarks: {},
                   });
                   setIsNewExamOpen(true);
                 }}
@@ -1086,6 +1110,13 @@ export const ExamsModule: React.FC = () => {
                     <div className="flex justify-between">
                       <span className="text-slate-400">Xilliga:</span>
                       <span className="font-semibold">{exam.term}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Buundada ugu sarraysa:</span>
+                      <span className="font-mono-numbers font-semibold">
+                        {exam.maxMarks ?? 100}
+                        {exam.subjectMaxMarks && Object.keys(exam.subjectMaxMarks).length > 0 ? ' (+ maaddooyin gaar ah)' : ''}
+                      </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-400">Bilaabashada:</span>
@@ -1265,7 +1296,7 @@ export const ExamsModule: React.FC = () => {
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="font-mono-numbers font-bold text-slate-900 dark:text-slate-100">
-                            {item.score}/100 ({calculateGrade(item.score)})
+                            {item.score}/{getMaxFor(selectedSubjectId)} ({gradeFor(item.score, getMaxFor(selectedSubjectId))})
                           </span>
                           <span className="text-[11px] text-slate-400">{item.remarks}</span>
                         </div>
@@ -1330,16 +1361,66 @@ export const ExamsModule: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Xilliga (Term):</label>
-                <select
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Nooca Imtixaanka (Term): *</label>
+                <input
+                  type="text"
+                  required
+                  list="exam-term-suggestions"
                   value={examForm.term}
-                  onChange={(e) => setExamForm({ ...examForm, term: e.target.value as any })}
+                  onChange={(e) => setExamForm({ ...examForm, term: e.target.value })}
+                  placeholder="Qor nooc kasta: Month 2, Imtixaanka Quraanka, Quiz..."
                   className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-200"
-                >
-                  <option value="Month 1">Qiimaynta Bisha 1aad (Month 1)</option>
-                  <option value="Mid-Term">Bartamaha Sanadka (Mid-Term)</option>
-                  <option value="Final Term">Dhamaadka Sanadka (Final Term)</option>
-                </select>
+                />
+                <datalist id="exam-term-suggestions">
+                  {termSuggestions.map((t) => (
+                    <option key={t} value={t} />
+                  ))}
+                </datalist>
+                <p className="text-[10px] text-slate-400 mt-1">Ka dooro liiska ama qor magac cusub.</p>
+              </div>
+
+              <div>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">
+                  Buundada ugu sarraysa maaddo kasta:
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  required
+                  value={examForm.maxMarks ?? 100}
+                  onChange={(e) => setExamForm({ ...examForm, maxMarks: Math.max(1, Number(e.target.value) || 0) })}
+                  className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono-numbers text-slate-800 dark:text-slate-200"
+                />
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-[11px] font-semibold text-[#005A51] dark:text-teal-400">
+                    Maaddo gaar ah sii buundo kale (ikhtiyaari)
+                  </summary>
+                  <div className="mt-2 max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                    {subjects.filter((sub, i, arr) => arr.findIndex((x) => x.id === sub.id) === i).map((sub) => (
+                      <div key={sub.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate text-slate-700 dark:text-slate-300">
+                          {sub.nameSomali} <span className="text-slate-400">({sub.code})</span>
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={1000}
+                          value={examForm.subjectMaxMarks?.[sub.id] ?? ''}
+                          placeholder={String(examForm.maxMarks ?? 100)}
+                          onChange={(e) => {
+                            const next = { ...(examForm.subjectMaxMarks || {}) };
+                            const v = Number(e.target.value);
+                            if (!e.target.value || !(v > 0)) delete next[sub.id];
+                            else next[sub.id] = v;
+                            setExamForm({ ...examForm, subjectMaxMarks: next });
+                          }}
+                          className="w-20 px-2 py-1 text-center bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono-numbers text-slate-800 dark:text-slate-200"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </details>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

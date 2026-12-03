@@ -96,6 +96,7 @@ export const SettingsModule: React.FC = () => {
     toggleUserAccountStatus,
     resetUserAccountPassword,
     deleteUserAccount,
+    deleteUserAccountsBulk,
     teachers,
     students,
     resetToDefault,
@@ -184,6 +185,9 @@ export const SettingsModule: React.FC = () => {
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<UserAccount | null>(null);
   const [confirmDeleteAccountId, setConfirmDeleteAccountId] = useState<string | null>(null);
+  const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [parentChildSearch, setParentChildSearch] = useState<string>('');
 
   const [resetPasswordTarget, setResetPasswordTarget] = useState<UserAccount | null>(null);
@@ -812,10 +816,109 @@ export const SettingsModule: React.FC = () => {
               </div>
             )}
 
+            {(() => {
+              const selectableVisible = filteredUserAccounts.filter(
+                (a) => a.id !== currentUser?.id && !(a.role === 'Super Admin' && !isSuperAdmin)
+              );
+              const selectedCount = selectedAccountIds.size;
+              if (selectedCount === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs">
+                  <span className="font-bold text-red-800 dark:text-red-200">
+                    {selectedCount} akoon ayaa la doortay
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedAccountIds(new Set());
+                        setConfirmBulkDelete(false);
+                      }}
+                      className="ml-3 font-semibold underline text-slate-600 dark:text-slate-300"
+                    >
+                      Ka saar doorashada
+                    </button>
+                    {selectableVisible.length > selectedCount && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedAccountIds(new Set(selectableVisible.map((a) => a.id)))}
+                        className="ml-3 font-semibold underline text-[#005A51] dark:text-teal-300"
+                      >
+                        Dooro dhammaan ({selectableVisible.length})
+                      </button>
+                    )}
+                  </span>
+                  {confirmBulkDelete ? (
+                    <span className="inline-flex items-center gap-2">
+                      <span className="text-red-800 dark:text-red-200 font-semibold">
+                        Ma hubtaa? {selectedCount} akoon si joogto ah ayaa loo tirtirayaa.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBulkDeleting}
+                        onClick={async () => {
+                          setIsBulkDeleting(true);
+                          await deleteUserAccountsBulk(Array.from(selectedAccountIds));
+                          setIsBulkDeleting(false);
+                          setSelectedAccountIds(new Set());
+                          setConfirmBulkDelete(false);
+                        }}
+                        className="px-3 py-1.5 font-bold bg-red-600 hover:bg-red-700 text-white rounded-lg disabled:opacity-60"
+                      >
+                        {isBulkDeleting ? 'Waa la tirtirayaa…' : 'Haa, tirtir'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBulkDeleting}
+                        onClick={() => setConfirmBulkDelete(false)}
+                        className="px-3 py-1.5 font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg"
+                      >
+                        Maya
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmBulkDelete(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 font-bold bg-red-600 hover:bg-red-700 text-white rounded-lg"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Tirtir kuwa la doortay ({selectedCount})
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold">
+                    <th className="px-3 py-2.5 w-8">
+                      {(() => {
+                        const selectable = filteredUserAccounts.filter(
+                          (a) => a.id !== currentUser?.id && !(a.role === 'Super Admin' && !isSuperAdmin)
+                        );
+                        const allSelected =
+                          selectable.length > 0 && selectable.every((a) => selectedAccountIds.has(a.id));
+                        return (
+                          <input
+                            type="checkbox"
+                            aria-label="Dooro dhammaan"
+                            title="Dooro dhammaan kuwa muuqda"
+                            checked={allSelected}
+                            disabled={selectable.length === 0}
+                            onChange={(e) => {
+                              setConfirmBulkDelete(false);
+                              setSelectedAccountIds((prev) => {
+                                const next = new Set(prev);
+                                selectable.forEach((a) => (e.target.checked ? next.add(a.id) : next.delete(a.id)));
+                                return next;
+                              });
+                            }}
+                            className="w-4 h-4 rounded border-slate-300 accent-[#005A51] cursor-pointer"
+                          />
+                        );
+                      })()}
+                    </th>
                     <th className="px-3 py-2.5">Magaca Buuxa & Xiriirka</th>
                     <th className="px-3 py-2.5">Username / Email</th>
                     <th className="px-3 py-2.5">Doorka (Role)</th>
@@ -827,7 +930,7 @@ export const SettingsModule: React.FC = () => {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredUserAccounts.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                      <td colSpan={7} className="py-8 text-center text-slate-400">
                         Ma jiraan akoonno waafaqsan shaandhayntaada.
                       </td>
                     </tr>
@@ -842,7 +945,31 @@ export const SettingsModule: React.FC = () => {
                       const isActive = acc.status === 'Active';
 
                       return (
-                        <tr key={acc.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                        <tr
+                          key={acc.id}
+                          className={`hover:bg-slate-50/60 dark:hover:bg-slate-800/40 ${
+                            selectedAccountIds.has(acc.id) ? 'bg-red-50/60 dark:bg-red-950/20' : ''
+                          }`}
+                        >
+                          <td className="px-3 py-2.5 w-8">
+                            {!isSelf && !isLockedSuperAdmin && (
+                              <input
+                                type="checkbox"
+                                aria-label={`Dooro ${acc.fullName}`}
+                                checked={selectedAccountIds.has(acc.id)}
+                                onChange={(e) => {
+                                  setConfirmBulkDelete(false);
+                                  setSelectedAccountIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (e.target.checked) next.add(acc.id);
+                                    else next.delete(acc.id);
+                                    return next;
+                                  });
+                                }}
+                                className="w-4 h-4 rounded border-slate-300 accent-[#005A51] cursor-pointer"
+                              />
+                            )}
+                          </td>
                           <td className="px-3 py-2.5">
                             <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
                               <span>{acc.fullName}</span>

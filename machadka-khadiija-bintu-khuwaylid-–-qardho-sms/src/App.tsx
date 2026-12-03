@@ -26,6 +26,7 @@ import { StudentPortalModule } from './components/modules/StudentPortalModule';
 import { PortalLoginModule } from './components/modules/PortalLoginModule';
 import { PrintModal } from './components/modals/PrintModal';
 import { PortalLoginModal } from './components/modals/PortalLoginModal';
+import { ChangePasswordGate } from './components/common/ChangePasswordGate';
 import { canAccessModule, getDefaultModuleForRole } from './utils/rbac';
 import { CheckCircle2, Sun, Moon, ShieldAlert, X } from 'lucide-react';
 
@@ -92,8 +93,8 @@ const AppContent: React.FC = () => {
   // If no user is logged in, enforce Login Gate so every user logs into their own account ONLY
   if (!currentUser) {
     return (
-      <div className="min-h-screen bg-[#F5F7F7] dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col font-sans transition-colors">
-        <div className="flex justify-end px-4 pt-3">
+      <div className="relative min-h-screen bg-[#F6F8FC] dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col font-sans transition-colors">
+        <div className="relative z-10 flex justify-end px-4 pt-3">
           <button
             onClick={toggleTheme}
             type="button"
@@ -105,7 +106,7 @@ const AppContent: React.FC = () => {
           </button>
         </div>
 
-        <main className="flex-1 flex items-center justify-center">
+        <main className="relative z-10 flex-1 flex items-center justify-center">
           <PortalLoginModule />
         </main>
 
@@ -119,6 +120,11 @@ const AppContent: React.FC = () => {
         )}
       </div>
     );
+  }
+
+  // Password daciif ah (tusaale "admin") -> qofku waa inuu beddelaa ka hor inta uusan system-ka isticmaalin
+  if (currentUser.mustChangePassword) {
+    return <ChangePasswordGate />;
   }
 
   const resolvedModule = canAccessModule(currentRole, activeModule, currentUser.permissions, rbacPolicies)

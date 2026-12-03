@@ -9,6 +9,7 @@ import { UserRole } from '../../types';
 import { canAccessModule } from '../../utils/rbac';
 import { resolveBreadcrumb } from '../../config/navigation';
 import { GlobalSearchBar } from '../common/GlobalSearchBar';
+import { ProfileImageUploader } from '../common/ProfileImageUploader';
 import {
   Bell,
   UserCheck,
@@ -25,6 +26,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Calendar,
+  Camera,
+  X,
 } from 'lucide-react';
 
 const rolesList: UserRole[] = [
@@ -62,6 +65,30 @@ export const Navbar: React.FC = () => {
   } = useApp();
 
   const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
+  const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
+  const [photoDraft, setPhotoDraft] = useState('');
+  const [isSavingPhoto, setIsSavingPhoto] = useState(false);
+  const { updateMyPhoto } = useApp();
+
+  // Yaree sawirka (max 384px, JPEG) si uu u noqdo mid fudud
+  const shrinkImage = (src: string): Promise<string> =>
+    new Promise((resolve) => {
+      if (!src.startsWith('data:image')) return resolve(src);
+      const img = new Image();
+      img.onload = () => {
+        const max = 384;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(src);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = () => resolve(src);
+      img.src = src;
+    });
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -278,6 +305,17 @@ export const Navbar: React.FC = () => {
                   <div className="mt-1 pt-1 border-t border-slate-100 dark:border-slate-800 px-1.5 space-y-1">
                     <button
                       type="button"
+                      onClick={() => {
+                        setPhotoDraft(currentUser.photoUrl || loggedInStudent?.photoUrl || '');
+                        setIsPhotoModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2 px-2 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Beddel Sawirkayga (Profile Picture)</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setIsPortalLoginModalOpen(true)}
                       className="w-full flex items-center gap-2 px-2 py-2 text-xs font-semibold text-[#005A51] dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 rounded-lg transition-colors"
                     >
@@ -308,6 +346,53 @@ export const Navbar: React.FC = () => {
           )}
         </div>
       </div>
+
+      {isPhotoModalOpen && currentUser && (
+        <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl max-w-sm w-full border border-slate-200 dark:border-slate-800 p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Beddel Sawirkayga</h3>
+              <button
+                type="button"
+                onClick={() => setIsPhotoModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ProfileImageUploader
+              currentImageUrl={photoDraft}
+              onImageChange={async (url) => setPhotoDraft(await shrinkImage(url))}
+              type={currentUser.role === 'Student' ? 'student' : currentUser.role === 'Teacher' ? 'teacher' : 'staff'}
+            />
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Sawirkaaga oo keliya ayaad halkan ka beddeli kartaa. Xogta kale waxaa beddela maamulka.
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setIsPhotoModalOpen(false)}
+                className="px-3 py-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+              >
+                Ka noqo
+              </button>
+              <button
+                type="button"
+                disabled={!photoDraft || isSavingPhoto}
+                onClick={async () => {
+                  setIsSavingPhoto(true);
+                  const ok = await updateMyPhoto(photoDraft);
+                  setIsSavingPhoto(false);
+                  if (ok) setIsPhotoModalOpen(false);
+                }}
+                className="px-4 py-1.5 font-bold text-white bg-[#005A51] hover:bg-[#004841] rounded-lg shadow-xs disabled:opacity-50"
+              >
+                {isSavingPhoto ? 'Waa la keydinayaa…' : 'Keydi Sawirka'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 };

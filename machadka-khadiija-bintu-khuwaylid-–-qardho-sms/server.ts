@@ -291,8 +291,44 @@ app.get('/api/health', (_req, res) => {
 // ============================================================
 // AUTHENTICATION ENDPOINTS
 // ============================================================
+// ============================================================
+// PASSWORD POLICY & LOGIN LOCKOUT
+// ============================================================
+const WEAK_PASSWORDS = new Set([
+  'admin', 'admin123', 'password', 'password1', '12345678', '123456789', '1234567890',
+  'qwerty123', 'machad@123', 'machad123', 'teacher@2026', 'parent@2026', 'admin@2026', '11111111', '00000000',
+]);
+
+/** Returns an error message if the password is weak, otherwise null. */
+function passwordPolicyError(password: string, username?: string): string | null {
+  const pw = password || '';
+  if (pw.length < 8) return 'Furaha sirta ah waa inuu ahaadaa ugu yaraan 8 xaraf.';
+  if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return 'Furaha sirta ah waa inuu leeyahay xarfo IYO tirooyin (tusaale: Qardho2026).';
+  if (WEAK_PASSWORDS.has(pw.toLowerCase())) return 'Furahan aad buu u fudud yahay, fadlan dooro mid kale.';
+  if (username && username.length >= 3 && pw.toLowerCase().includes(username.toLowerCase())) {
+    return 'Furaha sirta ah yaanu ku jirin username-kaaga.';
+  }
+  if (/^(.)\1+$/.test(pw)) return 'Furaha sirta ah yaanu ahaan hal xaraf oo soo noqnoqda.';
+  return null;
+}
+
+const LOGIN_MAX_ATTEMPTS = 5;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+const loginAttempts = new Map<string, { count: number; lockedUntil: number }>();
+function loginKey(id: string, ip: string) {
+  return `${id}|${ip}`;
+}
+function registerLoginFailure(key: string) {
+  const now = Date.now();
+  const cur = loginAttempts.get(key);
+  // Haddii xannibaaddii hore dhammaatay, tirinta dib u bilow
+  const count = cur && cur.lockedUntil > 0 && cur.lockedUntil <= now ? 1 : (cur?.count || 0) + 1;
+  loginAttempts.set(key, { count, lockedUntil: count >= LOGIN_MAX_ATTEMPTS ? now + LOGIN_LOCK_MS : 0 });
+  return LOGIN_MAX_ATTEMPTS - count;
+}
+
 app.post('/api/auth/login', (req: Request, res: Response) => {
-  const { identifier, password, expectedRole } = req.body || {};
+  const { identifier, password, expectedRole, schoolCode } = req.body || {};
   const cleanId = typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';
   const cleanPass = typeof password === 'string' ? password.trim() : '';
   const ipAddress = getClientIp(req);
@@ -301,6 +337,40 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     res.status(400).json({
       success: false,
       message: 'Fadlan geli Aqoonsigaaga (Username / Email / ID) iyo Furaha Sirta ah (Password).',
+    });
+    return;
+  }
+
+  // Lockout: 5 isku day oo khaldan -> 15 daqiiqo xannibaad
+  const attemptKey = loginKey(cleanId, ipAddress);
+  const attempt = loginAttempts.get(attemptKey);
+  if (attempt && attempt.lockedUntil > Date.now()) {
+    const mins = Math.ceil((attempt.lockedUntil - Date.now()) / 60000);
+    res.status(429).json({
+      success: false,
+      message: `Isku day badan oo khaldan. Akoonkan waa la xannibay ${mins} daqiiqo. Fadlan sug.`,
+    });
+    return;
+  }
+
+  // School Code: waa in uu la mid noqdaa SCHOOL_CODE (default 8144)
+  const expectedSchoolCode = String(process.env.SCHOOL_CODE || '8144').trim();
+  const cleanSchoolCode = typeof schoolCode === 'string' ? schoolCode.trim() : String(schoolCode ?? '').trim();
+  if (cleanSchoolCode !== expectedSchoolCode) {
+    insertAuditLog({
+      username: cleanId,
+      user: cleanId,
+      role: (expectedRole as UserRole) || 'Student',
+      action: 'LOGIN_FAILED',
+      module: 'Authentication',
+      resource: 'auth/login',
+      status: 'Failure',
+      details: `Isku day gelitaan fashilmay: School Code khaldan (${cleanId}).`,
+      ipAddress,
+    });
+    res.status(401).json({
+      success: false,
+      message: cleanSchoolCode ? 'School Code-ka ma saxna.' : 'Fadlan geli School Code-ka.',
     });
     return;
   }
@@ -327,7 +397,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
 
     if (stuRow) {
       userRow = db
-        .prepare('SELECT * FROM user_accounts WHERE linkedStudentId = ? LIMIT 1')
+        .prepare("SELECT * FROM user_accounts WHERE linkedStudentId = ? AND role = 'Student' LIMIT 1")
         .get(stuRow.id) as unknown as DbUserRow | undefined;
     }
   }
@@ -360,6 +430,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       details: `Isku day gelitaan fashilmay: Akoon lama helin (${cleanId}).`,
       ipAddress,
     });
+    registerLoginFailure(attemptKey);
     res.status(401).json({
       success: false,
       message: expectedRole
@@ -483,11 +554,21 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       details: `Fure sir ah oo khaldan ayaa lagu isku dayay akoonka ${userRow.username}.`,
       ipAddress,
     });
+    const left = registerLoginFailure(attemptKey);
     res.status(401).json({
       success: false,
-      message: 'Furaha sirta ah (Password) ma saxna. Fadlan dib u hubi.',
+      message:
+        left > 0
+          ? `Furaha sirta ah (Password) ma saxna. ${left} isku day ayaa kuu haray.`
+          : 'Isku day badan oo khaldan. Akoonkan waa la xannibay 15 daqiiqo.',
     });
     return;
+  }
+  loginAttempts.delete(attemptKey);
+
+  // Password-ka daciifka ah (tusaale "admin") -> waa in la beddelaa marka uu galo
+  if (passwordPolicyError(cleanPass, userRow.username)) {
+    db.prepare('UPDATE user_accounts SET mustChangePassword = 1 WHERE id = ?').run(userRow.id);
   }
 
   const loginTime = new Date().toISOString().replace('T', ' ').substring(0, 19);
@@ -568,6 +649,53 @@ app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) 
     }
   }
   res.json({ user, student });
+});
+
+// ============================================================
+// SELF-SERVICE: qof kasta wuxuu beddeli karaa SAWIRKIISA oo keliya
+// (ardayga iyo macallinka ma beddeli karaan xog kale)
+// ============================================================
+app.put('/api/me/photo', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  const user = req.authUser!;
+  const photoUrl = typeof req.body?.photoUrl === 'string' ? req.body.photoUrl.trim() : '';
+  const isDataImage = /^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(photoUrl);
+  const isHttps = /^https:\/\/[^\s"'<>]+$/i.test(photoUrl);
+  if (!photoUrl || (!isDataImage && !isHttps)) {
+    res.status(400).json({ error: 'Sawirku ma saxna. Fadlan dooro sawir (JPG, PNG, WebP).' });
+    return;
+  }
+  if (photoUrl.length > 1_500_000) {
+    res.status(413).json({ error: 'Sawirku aad buu u weyn yahay. Dooro sawir ka yar.' });
+    return;
+  }
+
+  db.prepare("UPDATE user_accounts SET photoUrl = ?, updatedAt = datetime('now') WHERE id = ?").run(photoUrl, user.id);
+
+  if (user.role === 'Student' && user.linkedStudentId) {
+    db.prepare("UPDATE students SET photoUrl = ?, updatedAt = datetime('now') WHERE id = ?").run(photoUrl, user.linkedStudentId);
+  }
+  if (user.role === 'Teacher' && user.linkedTeacherId) {
+    const teachers = getKv<Teacher[]>('teachers', []);
+    setKv(
+      'teachers',
+      teachers.map((t) => (t.id === user.linkedTeacherId ? { ...t, photoUrl } : t))
+    );
+  }
+
+  insertAuditLog({
+    studentId: user.linkedStudentId || undefined,
+    username: user.username,
+    user: `${user.fullName} (${user.username})`,
+    role: user.role,
+    action: 'UPDATE',
+    module: 'Profile',
+    resource: `user:${user.id}:photo`,
+    status: 'Success',
+    details: `${user.fullName} wuxuu beddelay sawirka profile-kiisa.`,
+    ipAddress: getClientIp(req),
+  });
+
+  res.json({ ok: true, photoUrl });
 });
 
 // ============================================================
@@ -1454,9 +1582,16 @@ const handleChangePassword = (req: AuthenticatedRequest, res: Response) => {
       res.status(400).json({ success: false, message: 'Furaha hadda jira ma saxna.' });
       return;
     }
-    if (cleanNew.length < 4) {
-      res.status(400).json({ success: false, message: 'Furaha cusub waa inuu ka koobnaadaa ugu yaraan 4 xaraf/tiro.' });
-      return;
+    {
+      const policyErr = passwordPolicyError(cleanNew, accRow.username);
+      if (policyErr) {
+        res.status(400).json({ success: false, message: policyErr });
+        return;
+      }
+      if (cleanNew === cleanCurrent) {
+        res.status(400).json({ success: false, message: 'Furaha cusub waa inuu ka duwanaadaa kii hore.' });
+        return;
+      }
     }
     if (cleanNew === 'machad@123') {
       res.status(400).json({ success: false, message: 'Fadlan dooro fure cusub oo ka duwan furaha bilowga ah.' });
@@ -1513,9 +1648,16 @@ const handleChangePassword = (req: AuthenticatedRequest, res: Response) => {
     res.status(400).json({ success: false, message: 'Furaha hadda jira ma saxna.' });
     return;
   }
-  if (cleanNew.length < 4) {
-    res.status(400).json({ success: false, message: 'Furaha cusub waa inuu ka koobnaadaa ugu yaraan 4 xaraf.' });
-    return;
+  {
+    const policyErr = passwordPolicyError(cleanNew, ownRow.username);
+    if (policyErr) {
+      res.status(400).json({ success: false, message: policyErr });
+      return;
+    }
+    if (cleanNew === cleanCurrent) {
+      res.status(400).json({ success: false, message: 'Furaha cusub waa inuu ka duwanaadaa kii hore.' });
+      return;
+    }
   }
   if (ownRow.role === 'Student' && cleanNew === 'machad@123') {
     res.status(400).json({ success: false, message: 'Fadlan dooro fure cusub oo ka duwan furaha bilowga ah.' });
@@ -1881,9 +2023,12 @@ app.post(
       res.status(400).json({ error: `Door aan la aqoon: ${role}` });
       return;
     }
-    if (password.length < 4) {
-      res.status(400).json({ error: 'Furaha sirta ah waa inuu ka koobnaadaa ugu yaraan 4 xaraf.' });
-      return;
+    {
+      const policyErr = passwordPolicyError(String(password), String(username));
+      if (policyErr) {
+        res.status(400).json({ error: policyErr });
+        return;
+      }
     }
 
     // Only Super Admin can create Super Admin accounts or assign custom per-user permissions
@@ -2160,9 +2305,12 @@ app.post(
       return;
     }
     const rawNewPass = typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
-    if (rawNewPass.length < 4) {
-      res.status(400).json({ error: 'Furaha cusub waa inuu ka koobnaadaa ugu yaraan 4 xaraf.' });
-      return;
+    {
+      const policyErr = passwordPolicyError(rawNewPass, target.username);
+      if (policyErr) {
+        res.status(400).json({ error: policyErr });
+        return;
+      }
     }
     const forceChange = req.body?.mustChangePassword !== undefined ? (req.body.mustChangePassword ? 1 : 0) : target.role === 'Student' ? 1 : 0;
     const nextTokenVersion = (target.tokenVersion || 1) + 1;

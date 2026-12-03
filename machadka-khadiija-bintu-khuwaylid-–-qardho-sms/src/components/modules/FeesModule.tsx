@@ -5,8 +5,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { FeePayment, StudentInvoice } from '../../types';
+import { FeePayment, StudentInvoice, FeeStructure } from '../../types';
 import { downloadCSV } from '../../utils/exportCsv';
+import { ReconcileTab } from './ReconcileTab';
 import {
   CreditCard,
   PlusCircle,
@@ -30,7 +31,9 @@ export const FeesModule: React.FC = () => {
     payments,
     students,
     classes,
-    generateClassInvoices,
+    generateInvoicesBulk,
+    saveFeeStructure,
+    deleteFeeStructure,
     recordPayment,
     updatePayment,
     deletePayment,
@@ -42,14 +45,17 @@ export const FeesModule: React.FC = () => {
     setFocusedRecordIntent,
     navigationIntent,
     clearNavigationIntent,
+    showToast,
   } = useApp();
+  const alertNoInvoice = (name: string) =>
+    showToast(`${name}: ma laha biil furan. Marka hore ku dalac biil, kadib xaree lacagta.`);
 
   const canManageBilling =
     currentRole === 'Super Admin' ||
     currentRole === 'Administrator' ||
     currentRole === 'Accountant';
 
-  const [activeTab, setActiveTab] = useState<'invoices' | 'payments' | 'structures'>('invoices');
+  const [activeTab, setActiveTab] = useState<'invoices' | 'payments' | 'structures' | 'reconcile'>('invoices');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
 
@@ -64,7 +70,7 @@ export const FeesModule: React.FC = () => {
 
   useEffect(() => {
     if (navigationIntent?.module !== 'fees') return;
-    if (navigationIntent.tab === 'payments' || navigationIntent.tab === 'structures' || navigationIntent.tab === 'invoices') {
+    if (navigationIntent.tab === 'payments' || navigationIntent.tab === 'structures' || navigationIntent.tab === 'invoices' || navigationIntent.tab === 'reconcile') {
       setActiveTab(navigationIntent.tab);
     }
     clearNavigationIntent();
@@ -97,12 +103,72 @@ export const FeesModule: React.FC = () => {
   });
 
   // Batch Invoice Form
+  const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const monthOptions = (() => {
+    const d = new Date();
+    const list: string[] = [];
+    for (let i = -3; i <= 9; i++) {
+      const x = new Date(d.getFullYear(), d.getMonth() + i, 1);
+      list.push(`${MONTH_NAMES[x.getMonth()]} ${x.getFullYear()}`);
+    }
+    return list;
+  })();
+  const currentMonthLabel = `${MONTH_NAMES[new Date().getMonth()]} ${new Date().getFullYear()}`;
+  const defaultDue = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-10`;
+  })();
+
   const [batchForm, setBatchForm] = useState({
-    classId: classes[0]?.id || 'CLS-1A',
-    feeStructureId: feeStructures[0]?.id || 'FEE-01',
-    month: 'November 2026',
-    dueDate: '2026-11-10',
+    classIds: [] as string[],
+    feeStructureId: feeStructures[0]?.id || '',
+    month: currentMonthLabel,
+    dueDate: defaultDue,
+    skipFree: true,
+    amountOverride: '',
   });
+
+  // Fee structure (nooca lacagta) create / edit
+  const emptyFee: Omit<FeeStructure, 'id'> & { id?: string } = {
+    name: '',
+    category: 'Tuition',
+    amount: 0,
+    academicYear: settings.academicYear,
+    description: '',
+  };
+  const [feeForm, setFeeForm] = useState<(Omit<FeeStructure, 'id'> & { id?: string }) | null>(null);
+  const [confirmDeleteFeeId, setConfirmDeleteFeeId] = useState<string | null>(null);
+  const FEE_CATEGORIES: { value: FeeStructure['category']; label: string }[] = [
+    { value: 'Tuition', label: 'Lacagta bisha (Tuition)' },
+    { value: 'Admission', label: 'Diiwaangelin (Admission)' },
+    { value: 'Exam', label: 'Imtixaan (Exam)' },
+    { value: 'Books_Uniform', label: 'Buugaag & Dirays' },
+    { value: 'Transport', label: 'Gaadiid (Transport)' },
+    { value: 'Other', label: 'Kale (Other)' },
+  ];
+  const categoryLabel = (c: string) => FEE_CATEGORIES.find((x) => x.value === c)?.label || c;
+
+  const batchClassIds = batchForm.classIds;
+  const activeCountByClass = (id: string) => students.filter((st) => st.status === 'Active' && st.classId === id).length;
+  const toggleBatchClass = (id: string) =>
+    setBatchForm((b) => ({
+      ...b,
+      classIds: b.classIds.includes(id) ? b.classIds.filter((x) => x !== id) : [...b.classIds, id],
+    }));
+  // Fasallada oo la isku geeyay heer heer (Subax + Galab isku saf)
+  const classLevels = (() => {
+    const map = new Map<string, typeof classes>();
+    classes.forEach((c) => {
+      const k = c.name.trim();
+      map.set(k, [...(map.get(k) || []), c]);
+    });
+    return Array.from(map.entries());
+  })();
+  const batchStudents = students.filter((st) => st.status === 'Active' && batchClassIds.includes(st.classId));
+  const batchFreeCount = batchStudents.filter((st) => /lacag la'aan|\(free\)/i.test(st.notes || '')).length;
+  const batchFee = feeStructures.find((f) => f.id === batchForm.feeStructureId) || feeStructures[0];
+  const batchAmount = Number(batchForm.amountOverride) > 0 ? Number(batchForm.amountOverride) : batchFee?.amount || 0;
+  const batchBillable = batchForm.skipFree ? batchStudents.length - batchFreeCount : batchStudents.length;
 
   const filteredInvoices = invoices.filter((inv) => {
     const student = students.find((s) => s.id === inv.studentId);
@@ -151,12 +217,15 @@ export const FeesModule: React.FC = () => {
 
   const handleExecuteBatchInvoices = (e: React.FormEvent) => {
     e.preventDefault();
-    generateClassInvoices(
-      batchForm.classId,
-      batchForm.feeStructureId,
-      batchForm.month,
-      batchForm.dueDate
-    );
+    if (!batchFee) return;
+    generateInvoicesBulk({
+      feeStructureId: batchFee.id,
+      classIds: batchClassIds,
+      month: batchForm.month,
+      dueDate: batchForm.dueDate,
+      skipFree: batchForm.skipFree,
+      amountOverride: Number(batchForm.amountOverride) > 0 ? Number(batchForm.amountOverride) : undefined,
+    });
     setIsBatchInvoiceOpen(false);
   };
 
@@ -214,11 +283,28 @@ export const FeesModule: React.FC = () => {
           </button>
           {canManageBilling && (
             <button
-              onClick={() => setIsBatchInvoiceOpen(true)}
+              onClick={() => setFeeForm({ ...emptyFee })}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#005A51] dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 rounded-lg transition-colors"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              Nooc Lacag Cusub
+            </button>
+          )}
+          {canManageBilling && (
+            <button
+              onClick={() => {
+                if (feeStructures.length === 0) {
+                  setActiveTab('structures');
+                  setFeeForm({ ...emptyFee });
+                  return;
+                }
+                setBatchForm((b) => ({ ...b, feeStructureId: b.feeStructureId || feeStructures[0].id }));
+                setIsBatchInvoiceOpen(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-900 bg-amber-400 hover:bg-amber-300 rounded-lg shadow-xs transition-colors"
             >
               <Layers className="w-3.5 h-3.5" />
-              Soo Saar Biilal Fasal
+              Ku Dalac Biilal Ardayda
             </button>
           )}
           <button
@@ -261,6 +347,16 @@ export const FeesModule: React.FC = () => {
           >
             Qaab-dhismeedka Khidmadaha
           </button>
+          {canManageBilling && (
+            <button
+              onClick={() => setActiveTab('reconcile')}
+              className={`px-3 py-1.5 rounded-lg transition-colors ${
+                activeTab === 'reconcile' ? 'bg-[#005A51] text-white' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              Barbar dhig Merchant (EVC)
+            </button>
+          )}
         </div>
       </div>
 
@@ -476,28 +572,220 @@ export const FeesModule: React.FC = () => {
 
       {/* TAB 3: FEE STRUCTURES */}
       {activeTab === 'structures' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {feeStructures.map((f) => (
-            <div
-              key={f.id}
-              className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between"
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Noocyada Lacagta (Fee Types)</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Adigu samee noocyada lacagta: lacagta bisha, diiwaangelinta, imtixaanka iwm. Kadib ku dalac ardayda.
+              </p>
+            </div>
+            {canManageBilling && (
+              <button
+                onClick={() => setFeeForm({ ...emptyFee })}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-[#005A51] hover:bg-[#004841] rounded-lg shadow-xs"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                Abuur Nooc Lacag
+              </button>
+            )}
+          </div>
+
+          {feeStructures.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              Weli nooc lacag lama samayn. Riix <b>Abuur Nooc Lacag</b>, tusaale: <i>Lacagta Bisha – $10</i>.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {feeStructures.map((f) => {
+                const used = invoices.filter((i) => i.feeStructureId === f.id).length;
+                return (
+                  <div
+                    key={f.id}
+                    className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-2xs flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold text-[#005A51] dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-2 py-0.5 rounded">
+                          {categoryLabel(f.category)}
+                        </span>
+                        {canManageBilling && (
+                          <span className="flex items-center gap-1">
+                            <button
+                              onClick={() => setFeeForm({ ...f })}
+                              title="Wax ka beddel"
+                              className="p-1.5 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded-md"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            {confirmDeleteFeeId === f.id ? (
+                              <>
+                                <button
+                                  onClick={() => {
+                                    deleteFeeStructure(f.id);
+                                    setConfirmDeleteFeeId(null);
+                                  }}
+                                  className="px-2 py-1 text-[10px] font-bold bg-red-600 text-white rounded"
+                                >
+                                  Hubi
+                                </button>
+                                <button
+                                  onClick={() => setConfirmDeleteFeeId(null)}
+                                  className="px-2 py-1 text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded"
+                                >
+                                  Maya
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                onClick={() => setConfirmDeleteFeeId(f.id)}
+                                title="Tirtir"
+                                className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-md"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm mt-2">{f.name}</h4>
+                      {f.description && <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{f.description}</p>}
+                    </div>
+                    <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-end justify-between">
+                      <span className="text-[11px] text-slate-400">{used} biil · {f.academicYear}</span>
+                      <span className="text-2xl font-bold font-mono-numbers text-[#005A51] dark:text-teal-300">
+                        ${Number(f.amount).toFixed(2)}
+                      </span>
+                    </div>
+                    {canManageBilling && (
+                      <button
+                        onClick={() => {
+                          setBatchForm((b) => ({ ...b, feeStructureId: f.id }));
+                          setIsBatchInvoiceOpen(true);
+                        }}
+                        className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-900 bg-amber-400 hover:bg-amber-300 rounded-lg"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        Ku dalac ardayda
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'reconcile' && canManageBilling && (
+        <ReconcileTab
+          onRecordPayment={(studentId, amount, date, ref) => {
+            const open = invoices
+              .filter((i) => i.studentId === studentId && i.balance > 0)
+              .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
+            if (open.length === 0) {
+              const st = students.find((x) => x.id === studentId);
+              alertNoInvoice(st?.fullName || studentId);
+              return;
+            }
+            handleOpenPaymentForInvoice(open[0]);
+            setPaymentForm((prev) => ({
+              ...prev,
+              amount: Math.min(amount, open[0].balance) || amount,
+              paymentDate: date || prev.paymentDate,
+              paymentMethod: 'EVC Plus',
+              referenceNumber: ref || prev.referenceNumber,
+              notes: `EVC merchant: ${open[0].title}`,
+            }));
+          }}
+        />
+      )}
+
+      {/* Fee Type Create / Edit Modal */}
+      {feeForm && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                {feeForm.id ? 'Wax ka beddel Nooca Lacagta' : 'Abuur Nooc Lacag Cusub'}
+              </h3>
+              <button onClick={() => setFeeForm(null)} className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!feeForm.name.trim() || !(Number(feeForm.amount) > 0)) return;
+                saveFeeStructure({ ...feeForm, name: feeForm.name.trim(), amount: Number(feeForm.amount) });
+                setFeeForm(null);
+              }}
+              className="space-y-3"
             >
               <div>
-                <span className="text-[10px] font-mono-numbers font-bold text-[#005A51] bg-teal-50 px-2 py-0.5 rounded">
-                  {f.id}
-                </span>
-                <h4 className="font-bold text-slate-900 text-sm mt-2">{f.name}</h4>
-                <p className="text-xs text-slate-500 mt-1">{f.description}</p>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Magaca: *</label>
+                <input
+                  type="text"
+                  required
+                  value={feeForm.name}
+                  onChange={(e) => setFeeForm({ ...feeForm, name: e.target.value })}
+                  placeholder="tusaale: Lacagta Bisha, Lacagta Imtixaanka..."
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
               </div>
-
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-baseline justify-between">
-                <span className="text-xs text-slate-400">Cadadka Rasmiga ah:</span>
-                <span className="text-xl font-bold font-mono-numbers text-[#005A51]">
-                  ${f.amount.toFixed(2)}
-                </span>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Nooca:</label>
+                  <select
+                    value={feeForm.category}
+                    onChange={(e) => setFeeForm({ ...feeForm, category: e.target.value as FeeStructure['category'] })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  >
+                    {FEE_CATEGORIES.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Lacagta ($): *</label>
+                  <input
+                    type="number"
+                    min={0.01}
+                    step="0.01"
+                    required
+                    value={feeForm.amount || ''}
+                    onChange={(e) => setFeeForm({ ...feeForm, amount: Number(e.target.value) })}
+                    placeholder="10"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono-numbers text-slate-900 dark:text-slate-100"
+                  />
+                </div>
               </div>
-            </div>
-          ))}
+              <div>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Faahfaahin (ikhtiyaari):</label>
+                <input
+                  type="text"
+                  value={feeForm.description || ''}
+                  onChange={(e) => setFeeForm({ ...feeForm, description: e.target.value })}
+                  placeholder="tusaale: Bil kasta 10-ka ka hor"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setFeeForm(null)}
+                  className="px-3 py-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                >
+                  Ka noqo
+                </button>
+                <button type="submit" className="px-4 py-1.5 font-bold text-white bg-[#005A51] hover:bg-[#004841] rounded-lg shadow-xs">
+                  {feeForm.id ? 'Keydi' : 'Abuur'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
@@ -634,85 +922,165 @@ export const FeesModule: React.FC = () => {
         </div>
       )}
 
-      {/* Batch Invoice Modal */}
-      {isBatchInvoiceOpen && (
+      {/* Batch Invoice Modal: ku dalac biilal ardayda */}
+      {isBatchInvoiceOpen && batchFee && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full border border-slate-200 p-5 space-y-4 text-xs">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-sm">Soo Saar Biilasha Fasalka (Batch Invoicing)</h3>
-              <button onClick={() => setIsBatchInvoiceOpen(false)} className="text-slate-400 hover:text-slate-700">
+          <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl max-w-lg w-full border border-slate-200 dark:border-slate-800 p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Ku Dalac Biilal Ardayda</h3>
+              <button onClick={() => setIsBatchInvoiceOpen(false)} className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleExecuteBatchInvoices} className="space-y-3">
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Dooro Fasalka:</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Nooca Lacagta:</label>
                 <select
-                  value={batchForm.classId}
-                  onChange={(e) => setBatchForm({ ...batchForm, classId: e.target.value })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg font-semibold"
+                  value={batchFee.id}
+                  onChange={(e) => setBatchForm({ ...batchForm, feeStructureId: e.target.value, amountOverride: '' })}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-semibold text-slate-900 dark:text-slate-100"
                 >
-                  {classes.map((cls) => (
-                    <option key={cls.id} value={cls.id}>
-                      {cls.name} ({cls.section}) · {cls.shift || 'Subax'}
+                  {feeStructures.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name} — ${f.amount}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Nooca Khidmadda (Fee Type):</label>
-                <select
-                  value={batchForm.feeStructureId}
-                  onChange={(e) => setBatchForm({ ...batchForm, feeStructureId: e.target.value })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg font-semibold"
-                >
-                  {feeStructures.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name} - ${f.amount}
-                    </option>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label className="text-slate-600 dark:text-slate-400 font-medium">
+                    Dooro fasallada lagu dalacayo ({batchClassIds.length} la doortay):
+                  </label>
+                  <div className="flex gap-1">
+                    {[
+                      { l: 'Dhammaan', f: () => classes.map((c) => c.id) },
+                      { l: 'Subax', f: () => classes.filter((c) => (c.shift || 'Subax') === 'Subax').map((c) => c.id) },
+                      { l: 'Galab', f: () => classes.filter((c) => c.shift === 'Galab').map((c) => c.id) },
+                      { l: 'Ka saar', f: () => [] as string[] },
+                    ].map((q) => (
+                      <button
+                        key={q.l}
+                        type="button"
+                        onClick={() => setBatchForm({ ...batchForm, classIds: q.f() })}
+                        className="px-2 py-1 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                      >
+                        {q.l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800" dir="rtl">
+                  {classLevels.length === 0 && <p className="p-3 text-slate-400" dir="ltr">Fasal lama abuurin.</p>}
+                  {classLevels.map(([name, list]) => (
+                    <div key={name} className="flex items-center justify-between gap-2 px-3 py-2">
+                      <span className="font-bold text-slate-800 dark:text-slate-100">{name}</span>
+                      <span className="flex gap-1.5" dir="ltr">
+                        {list.map((c) => {
+                          const on = batchClassIds.includes(c.id);
+                          const n = activeCountByClass(c.id);
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => toggleBatchClass(c.id)}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-bold transition-colors ${
+                                on
+                                  ? 'bg-[#005A51] border-[#005A51] text-white'
+                                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              <span className={`w-3 h-3 rounded-sm border flex items-center justify-center ${on ? 'bg-white border-white' : 'border-slate-400'}`}>
+                                {on && <span className="w-1.5 h-1.5 rounded-[1px] bg-[#005A51]" />}
+                              </span>
+                              {(c.shift || 'Subax') === 'Galab' ? 'Galab' : 'Subax'}
+                              <span className="font-mono-numbers opacity-75">({n})</span>
+                            </button>
+                          );
+                        })}
+                      </span>
+                    </div>
                   ))}
-                </select>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-slate-600 font-medium mb-1">Bisha:</label>
-                  <input
-                    type="text"
-                    required
+                  <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Bisha:</label>
+                  <select
                     value={batchForm.month}
                     onChange={(e) => setBatchForm({ ...batchForm, month: e.target.value })}
-                    placeholder="November 2026"
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg"
-                  />
+                    className="w-full px-2 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  >
+                    {monthOptions.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
-                  <label className="block text-slate-600 font-medium mb-1">Wakhtiga Ugu Danbeeya (Due):</label>
+                  <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Ugu dambayn:</label>
                   <input
                     type="date"
                     required
                     value={batchForm.dueDate}
                     onChange={(e) => setBatchForm({ ...batchForm, dueDate: e.target.value })}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg font-mono-numbers"
+                    className="w-full px-2 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono-numbers text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Lacag kale ($):</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={batchForm.amountOverride}
+                    onChange={(e) => setBatchForm({ ...batchForm, amountOverride: e.target.value })}
+                    placeholder={String(batchFee.amount)}
+                    className="w-full px-2 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono-numbers text-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={batchForm.skipFree}
+                  onChange={(e) => setBatchForm({ ...batchForm, skipFree: e.target.checked })}
+                  className="w-4 h-4 accent-[#005A51]"
+                />
+                Ka reeb ardayda lacag la'aanta ah (Free) — {batchFreeCount} arday
+              </label>
+
+              <div className="rounded-lg bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 p-3 flex items-center justify-between">
+                <span className="text-teal-900 dark:text-teal-200">
+                  <b className="font-mono-numbers">{batchBillable}</b> arday × <b className="font-mono-numbers">${batchAmount}</b>
+                </span>
+                <span className="text-base font-extrabold font-mono-numbers text-[#005A51] dark:text-teal-300">
+                  ${(batchBillable * batchAmount).toFixed(2)}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Ardayga hore loogu dalacay isla nooca iyo bishaas mar labaad loogu ma dalacayo.
+              </p>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setIsBatchInvoiceOpen(false)}
-                  className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="px-3 py-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
                 >
                   Ka noqo
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 font-bold text-slate-900 bg-amber-400 hover:bg-amber-300 rounded-lg shadow-xs"
+                  disabled={batchBillable === 0}
+                  className="px-4 py-1.5 font-bold text-slate-900 bg-amber-400 hover:bg-amber-300 rounded-lg shadow-xs disabled:opacity-50"
                 >
-                  Soo Saar Biilasha
+                  Ku Dalac ({batchBillable})
                 </button>
               </div>
             </form>

@@ -3,7 +3,25 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+
+// --- Activity / idle tracking -------------------------------------------------
+// Ticket polling pauses when the tab is hidden or the user has been idle, and the
+// session is ended after a long stretch with no activity in any open tab.
+const TICKET_POLL_MS = 15_000;
+const POLL_IDLE_AFTER_MS = 2 * 60_000; // stop polling after 2 min without input
+const AUTO_LOGOUT_AFTER_MS = 30 * 60_000; // log out after 30 min without input
+const LAST_ACTIVITY_KEY = 'qardho:lastActivity';
+const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'wheel'] as const;
+
+const readLastActivity = (fallback: number) => {
+  try {
+    const v = Number(window.localStorage.getItem(LAST_ACTIVITY_KEY));
+    return Number.isFinite(v) && v > 0 ? Math.max(v, fallback) : fallback;
+  } catch {
+    return fallback;
+  }
+};
 import {
   UserRole,
   Student,
@@ -184,6 +202,7 @@ interface AppContextType {
   toggleUserAccountStatus: (id: string, status: 'Active' | 'Deactivated' | 'Suspended') => Promise<boolean>;
   resetUserAccountPassword: (id: string, newPassword: string, mustChangePassword?: boolean) => Promise<boolean>;
   deleteUserAccount: (id: string) => Promise<void>;
+  deleteUserAccountsBulk: (ids: string[]) => Promise<{ deleted: number; failed: number }>;
   updateRbacPolicies: (policies: RbacPermissionPolicy[]) => Promise<boolean>;
   fetchLoginActivity: (filters?: { role?: string; status?: string; search?: string }) => Promise<AuditLog[]>;
   currentUser: UserAccount | null;
@@ -193,7 +212,8 @@ interface AppContextType {
   authenticateUser: (
     identifier: string,
     password: string,
-    expectedRole?: UserRole
+    expectedRole?: UserRole,
+    schoolCode?: string
   ) => Promise<{
     success: boolean;
     message: string;
@@ -202,6 +222,8 @@ interface AppContextType {
     mustChangePassword?: boolean;
   }>;
   logoutAccount: () => Promise<void>;
+  updateMyPhoto: (photoUrl: string) => Promise<boolean>;
+  changeOwnPassword: (currentPassword: string, newPassword: string) => Promise<{ success: boolean; message: string }>;
 
   // Portal Authentication (compatible wrappers)
   authenticatedStudentId: string | null;
@@ -299,6 +321,16 @@ interface AppContextType {
   invoices: StudentInvoice[];
   payments: FeePayment[];
   generateClassInvoices: (classId: string, feeStructureId: string, month: string, dueDate: string) => number;
+  saveFeeStructure: (fee: Omit<FeeStructure, 'id'> & { id?: string }) => void;
+  deleteFeeStructure: (id: string) => void;
+  generateInvoicesBulk: (opts: {
+    feeStructureId: string;
+    classIds: string[];
+    month: string;
+    dueDate: string;
+    skipFree: boolean;
+    amountOverride?: number;
+  }) => { created: number; skipped: number };
   recordPayment: (payment: Omit<FeePayment, 'id'>) => FeePayment;
   updatePayment: (id: string, data: Partial<FeePayment>) => void;
   deletePayment: (id: string) => void;
@@ -381,8 +413,11 @@ function setStoredToken(token: string | null) {
   try {
     if (token) {
       localStorage.setItem(TOKEN_KEY, token);
+      // A fresh login starts the inactivity clock from now.
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
     } else {
       localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(LAST_ACTIVITY_KEY);
     }
   } catch {
     // ignore
@@ -644,17 +679,91 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [authToken, apiFetch]);
 
+  // Last user interaction (this tab); other tabs' activity is read from localStorage.
+  const lastActivityRef = useRef<number>(Date.now());
+  const idleLogoutRef = useRef<(() => void) | null>(null);
+  const msSinceActivity = useCallback(
+    () => Date.now() - readLastActivity(lastActivityRef.current),
+    []
+  );
+
   useEffect(() => {
     if (!authToken || !currentUser) return;
+    let paused = false;
+
+    const isActive = () =>
+      document.visibilityState === 'visible' && msSinceActivity() < POLL_IDLE_AFTER_MS;
+
+    // Refresh once when the user comes back after the poll was paused.
+    const resumeIfPaused = () => {
+      if (paused && isActive()) {
+        paused = false;
+        refreshTickets();
+      }
+    };
+
+    // Returns true (and logs out) when there has been no activity for too long.
+    // Checked before recording new activity, so returning to the tab after a long
+    // absence (or waking the computer from sleep) still ends the session.
+    let expired = false;
+    const expireIfIdle = () => {
+      if (expired) return true;
+      if (msSinceActivity() >= AUTO_LOGOUT_AFTER_MS) {
+        expired = true;
+        idleLogoutRef.current?.();
+        return true;
+      }
+      return false;
+    };
+
+    let lastWrite = 0;
+    const onActivity = () => {
+      if (expireIfIdle()) return;
+      const now = Date.now();
+      lastActivityRef.current = now;
+      if (now - lastWrite > 5_000) {
+        lastWrite = now;
+        try {
+          window.localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+        } catch {
+          /* storage unavailable */
+        }
+      }
+      resumeIfPaused();
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') onActivity();
+    };
+
+    const tick = () => {
+      if (expireIfIdle()) return;
+      if (!isActive()) {
+        paused = true;
+        return;
+      }
+      refreshTickets();
+    };
+
+    // On a page reload, resume the clock from the stored timestamp so a session left
+    // idle for too long (then reopened) is ended instead of silently renewed.
+    // setStoredToken() stamps it at login, so a fresh login is never caught here.
+    lastActivityRef.current = 0;
+    if (readLastActivity(0) === 0) lastActivityRef.current = Date.now();
+    if (expireIfIdle()) return;
+    onActivity();
     refreshTickets();
-    const timer = window.setInterval(refreshTickets, 15000);
-    const onFocus = () => refreshTickets();
-    window.addEventListener('focus', onFocus);
+    const timer = window.setInterval(tick, TICKET_POLL_MS);
+    ACTIVITY_EVENTS.forEach((e) => window.addEventListener(e, onActivity, { passive: true }));
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onActivity);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener('focus', onFocus);
+      ACTIVITY_EVENTS.forEach((e) => window.removeEventListener(e, onActivity));
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onActivity);
     };
-  }, [authToken, currentUser, refreshTickets]);
+  }, [authToken, currentUser, refreshTickets, msSinceActivity]);
 
   const fetchAuditLogs = useCallback(
     async (filters?: AuditLogFilters): Promise<AuditLog[]> => {
@@ -1187,6 +1296,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const changeOwnPassword = async (
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ success: boolean; message: string }> => {
+    try {
+      const res = await apiFetch('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.success) {
+        return { success: false, message: body?.message || body?.error || 'Beddelka furaha wuu fashilmay.' };
+      }
+      if (body.token) {
+        setStoredToken(body.token);
+        setAuthToken(body.token);
+      }
+      if (body.user) setCurrentUser(body.user);
+      else setCurrentUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+      showToast('Furahaaga sirta ah si guul leh ayaa loo beddelay!');
+      return { success: true, message: body.message || 'Waa la beddelay.' };
+    } catch {
+      return { success: false, message: 'Khalad shabakad ah ayaa dhacay.' };
+    }
+  };
+
+  const updateMyPhoto = async (photoUrl: string): Promise<boolean> => {
+    if (!currentUser) return false;
+    try {
+      const res = await apiFetch('/api/me/photo', { method: 'PUT', body: JSON.stringify({ photoUrl }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(body?.error || 'Sawirka lama keydin karin.');
+        return false;
+      }
+      setCurrentUser((prev) => (prev ? { ...prev, photoUrl } : prev));
+      if (currentUser.linkedStudentId) {
+        const sid = currentUser.linkedStudentId;
+        setStudents((prev) => prev.map((st) => (st.id === sid ? { ...st, photoUrl } : st)));
+      }
+      if (currentUser.role === 'Teacher' && currentUser.linkedTeacherId) {
+        const tid = currentUser.linkedTeacherId;
+        setTeachers((prev) => prev.map((t) => (t.id === tid ? { ...t, photoUrl } : t)));
+      }
+      showToast('Sawirka profile-ka waa la beddelay.');
+      return true;
+    } catch {
+      showToast('Khalad shabakad ah ayaa dhacay.');
+      return false;
+    }
+  };
+
+  const deleteUserAccountsBulk = async (ids: string[]): Promise<{ deleted: number; failed: number }> => {
+    const targets = ids.filter((id) => id !== currentUser?.id);
+    const deletedIds: string[] = [];
+    let failed = 0;
+    for (const id of targets) {
+      try {
+        const res = await apiFetch(`/api/users/${id}`, { method: 'DELETE' });
+        if (res.ok) deletedIds.push(id);
+        else failed++;
+      } catch {
+        failed++;
+      }
+    }
+    if (deletedIds.length > 0) {
+      const removed = new Set(deletedIds);
+      setUserAccounts((prev) => prev.filter((u) => !removed.has(u.id)));
+      fetchAuditLogs();
+    }
+    showToast(
+      failed > 0
+        ? `${deletedIds.length} akoon waa la tirtiray, ${failed} way fashilmeen.`
+        : `${deletedIds.length} akoon waa la tirtiray.`
+    );
+    return { deleted: deletedIds.length, failed };
+  };
+
   const updateRbacPolicies = async (policies: RbacPermissionPolicy[]): Promise<boolean> => {
     try {
       const res = await apiFetch('/api/rbac/permissions', {
@@ -1244,7 +1431,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const authenticateUser = async (
     identifier: string,
     password: string,
-    expectedRole?: UserRole
+    expectedRole?: UserRole,
+    schoolCode?: string
   ): Promise<{
     success: boolean;
     message: string;
@@ -1265,7 +1453,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: cleanId, password: cleanPass, expectedRole }),
+        body: JSON.stringify({ identifier: cleanId, password: cleanPass, expectedRole, schoolCode: (schoolCode || '').trim() }),
       });
       const body = await res.json().catch(() => ({}));
 
@@ -1332,7 +1520,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
-  const logoutAccount = async () => {
+  const logoutAccount = async (
+    message: string = 'Waad ka baxday akoonkaaga si ammaan ah.'
+  ) => {
+    // Guard against being handed a click event when used directly as onClick.
+    if (typeof message !== 'string') message = 'Waad ka baxday akoonkaaga si ammaan ah.';
     try {
       if (authToken) {
         await apiFetch('/api/auth/logout', { method: 'POST' });
@@ -1356,7 +1548,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setExamCards([]);
     setFocusedRecordIntent(null);
     setForbiddenNotice(null);
-    showToast('Waad ka baxday akoonkaaga si ammaan ah.');
+    showToast(message);
+  };
+
+  idleLogoutRef.current = () => {
+    void logoutAccount(
+      'Waxaa lagaa saaray akoonka sababtoo ah muddo dheer oo aadan wax isticmaalin. Fadlan mar kale gal.'
+    );
   };
 
   const logoutStudentPortal = async () => {
@@ -1851,7 +2049,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const addExam = (examData: Omit<Examination, 'id'>) => {
-    const newId = `EXAM-${String(exams.length + 1).padStart(2, '0')}`;
+    const nextNum =
+      exams.reduce((mx, e) => {
+        const m = e.id.match(/(\d+)$/);
+        return m ? Math.max(mx, parseInt(m[1], 10)) : mx;
+      }, 0) + 1;
+    const newId = `EXAM-${String(nextNum).padStart(2, '0')}`;
     setExams((prev) => {
       const next = [...prev, { ...examData, id: newId }];
       persistKv('exams', next, 'CREATE', 'Examinations', `Waxaa la abuuray imtixaan cusub: ${examData.title}`);
@@ -1913,7 +2116,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? {
               ...m,
               marksObtained: score,
-              grade: calculateGrade(score),
+              grade: calculateGrade(m.maxMarks > 0 ? (score / m.maxMarks) * 100 : score),
               remarks: remarks !== undefined ? remarks : m.remarks,
             }
           : m
@@ -1922,6 +2125,89 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return next;
     });
     showToast('Buundada ardayga waa la cusboonaysiiyay.');
+  };
+
+  const saveFeeStructure = (fee: Omit<FeeStructure, 'id'> & { id?: string }) => {
+    setFeeStructures((prev) => {
+      let next: FeeStructure[];
+      if (fee.id && prev.some((f) => f.id === fee.id)) {
+        next = prev.map((f) => (f.id === fee.id ? ({ ...f, ...fee } as FeeStructure) : f));
+      } else {
+        const maxNum = prev.reduce((m, f) => {
+          const r = /(\d+)$/.exec(f.id);
+          return r ? Math.max(m, Number(r[1])) : m;
+        }, 0);
+        const id = `FEE-${String(maxNum + 1).padStart(2, '0')}`;
+        next = [...prev, { ...fee, id } as FeeStructure];
+      }
+      persistKv('feeStructures', next, fee.id ? 'UPDATE' : 'CREATE', 'Fees & Invoices', `Nooca lacagta: ${fee.name} ($${fee.amount})`);
+      return next;
+    });
+    showToast(fee.id ? 'Nooca lacagta waa la cusboonaysiiyay.' : 'Nooc lacag cusub waa la abuuray.');
+  };
+
+  const deleteFeeStructure = (id: string) => {
+    setFeeStructures((prev) => {
+      const next = prev.filter((f) => f.id !== id);
+      persistKv('feeStructures', next, 'DELETE', 'Fees & Invoices', `Waxaa la tirtiray nooca lacagta ${id}`);
+      return next;
+    });
+    showToast('Nooca lacagta waa la tirtiray.');
+  };
+
+  const generateInvoicesBulk = (opts: {
+    feeStructureId: string;
+    classIds: string[];
+    month: string;
+    dueDate: string;
+    skipFree: boolean;
+    amountOverride?: number;
+  }) => {
+    const fee = feeStructures.find((f) => f.id === opts.feeStructureId);
+    if (!fee) return { created: 0, skipped: 0 };
+    const amount = opts.amountOverride && opts.amountOverride > 0 ? opts.amountOverride : fee.amount;
+    const classSet = new Set(opts.classIds);
+    const targets = students.filter((s) => s.status === 'Active' && classSet.has(s.classId));
+    const existingKeys = new Set(invoices.map((i) => `${i.studentId}|${i.feeStructureId}|${i.month}`));
+    const stamp = Date.now().toString(36).toUpperCase();
+    let skipped = 0;
+    const newInvoices: StudentInvoice[] = [];
+    targets.forEach((s) => {
+      const isFree = /lacag la'aan|\(free\)/i.test(s.notes || '');
+      if ((opts.skipFree && isFree) || existingKeys.has(`${s.id}|${fee.id}|${opts.month}`)) {
+        skipped++;
+        return;
+      }
+      newInvoices.push({
+        id: `INV-${stamp}-${String(newInvoices.length + 1).padStart(3, '0')}`,
+        studentId: s.id,
+        feeStructureId: fee.id,
+        title: `${fee.name} - ${opts.month}`,
+        dueDate: opts.dueDate,
+        amount,
+        paidAmount: 0,
+        balance: amount,
+        status: 'Unpaid',
+        month: opts.month,
+      });
+    });
+    if (newInvoices.length > 0) {
+      setInvoices((prev) => {
+        const next = [...newInvoices, ...prev];
+        persistKv(
+          'invoices',
+          next,
+          'PAYMENT',
+          'Fees & Invoices',
+          `Waxaa la soo saaray ${newInvoices.length} biil (${fee.name} - ${opts.month})`
+        );
+        return next;
+      });
+    }
+    showToast(
+      `${newInvoices.length} biil ayaa la soo saaray` + (skipped ? `, ${skipped} waa laga boodday (Free ama hore u jiray).` : '.')
+    );
+    return { created: newInvoices.length, skipped };
   };
 
   const generateClassInvoices = (classId: string, feeStructureId: string, month: string, dueDate: string) => {
@@ -2426,6 +2712,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleUserAccountStatus,
         resetUserAccountPassword,
         deleteUserAccount,
+        deleteUserAccountsBulk,
+        updateMyPhoto,
+        changeOwnPassword,
         updateRbacPolicies,
         fetchLoginActivity,
         currentUser,
@@ -2487,6 +2776,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         invoices,
         payments,
         generateClassInvoices,
+        saveFeeStructure,
+        deleteFeeStructure,
+        generateInvoicesBulk,
         recordPayment,
         updatePayment,
         deletePayment,

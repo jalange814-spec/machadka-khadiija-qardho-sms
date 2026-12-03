@@ -116,12 +116,14 @@ export interface StaffAttendanceRecord {
 export interface Examination {
   id: string;
   title: string; // e.g. Imtixaanka Bartamaha Sanadka (Mid-Term)
-  term: 'Month 1' | 'Mid-Term' | 'Final Term';
+  term: string; // nooc kasta oo maamulku sameeyo: 'Month 1', 'Mid-Term', 'Imtixaanka Quraanka'...
   academicYear: string;
   startDate: string;
   endDate: string;
   status: 'Draft' | 'Published' | 'Archived';
   description?: string;
+  maxMarks?: number; // buundada ugu sarraysa ee maaddo kasta (default 100)
+  subjectMaxMarks?: Record<string, number>; // ka reeban maaddo gaar ah: { [subjectId]: max }
 }
 
 export interface ExamMark {
@@ -138,7 +140,7 @@ export interface ExamMark {
 export interface FeeStructure {
   id: string;
   name: string; // e.g. Lacagta Bisha (Tuition Fee)
-  category: 'Tuition' | 'Admission' | 'Exam' | 'Books_Uniform' | 'Transport';
+  category: 'Tuition' | 'Admission' | 'Exam' | 'Books_Uniform' | 'Transport' | 'Other';
   amount: number;
   academicYear: string;
   description?: string;

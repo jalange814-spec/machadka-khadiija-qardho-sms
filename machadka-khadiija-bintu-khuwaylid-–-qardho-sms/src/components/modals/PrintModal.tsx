@@ -959,7 +959,9 @@ export const PrintModal: React.FC = () => {
                         <td className="border border-slate-200 px-3 py-2 text-center font-mono-numbers text-[#005A51] text-sm">
                           {marks.reduce((sum, m) => sum + m.marksObtained, 0)} (
                           {(
-                            marks.reduce((sum, m) => sum + m.marksObtained, 0) / marks.length
+                            (marks.reduce((sum, m) => sum + m.marksObtained, 0) /
+                              (marks.reduce((sum, m) => sum + (m.maxMarks || 100), 0) || 1)) *
+                            100
                           ).toFixed(1)}
                           %)
                         </td>

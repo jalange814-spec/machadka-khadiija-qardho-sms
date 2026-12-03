@@ -7,3 +7,9 @@ coverage/
 .env*
 !.env.example
 /data/
+
+# Xogta ardayda (magacyo & taleefanno) - ha gelin GitHub, hana noqon public online
+public/assets/aistudio/*.csv
+
+# Sawirro & liisaska fasallada (xog arday) - ha gelin GitHub
+/Claude outputs/

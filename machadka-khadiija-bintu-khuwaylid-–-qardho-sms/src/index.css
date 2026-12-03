@@ -96,3 +96,48 @@
   size: A4 portrait;
   margin: 8mm;
 }
+
+/*
+ * Dark mode fix: daaqadaha (modals) iyo kaararka cadcad ee aan lahayn dark:bg-*
+ * qoraalkoodu wuxuu dhaxli jiray midabka cad ee dark mode, sidaas darteed lama arki jirin.
+ * Halkan waxaan siinaynaa qoraal madow; :where() wuxuu ka dhigayaa in classes-ka
+ * text-* ee gaarka ah ay weli ka adkaadaan.
+ */
+:where(.dark) :where(.bg-white:not([class*="dark:bg-"]), .bg-slate-50:not([class*="dark:bg-"])) {
+  color: #1e293b;
+}
+:where(.dark) :where(.bg-white:not([class*="dark:bg-"])) :where(input, select, textarea) {
+  color: #0f172a;
+  background-color: #ffffff;
+  color-scheme: light;
+}
+:where(.dark) :where(.bg-white:not([class*="dark:bg-"])) :where(input, textarea)::placeholder {
+  color: #94a3b8;
+}
+
+/*
+ * Dark mode fix #2: qoraallada leh text-slate-700/800/900 (iwm) ee aan lahayn dark:text-*
+ * waxay ahaayeen madow-madow (lama arki jirin), tusaale magacyada ardayda ee Liiska Ardayda.
+ * Dark mode-ka waxaan ka dhignay iftiin; gudaha daaqadaha/kaararka cadcad waxay ahaanayaan madow.
+ */
+.dark :is(.text-slate-900, .text-slate-800, .text-slate-700, .text-gray-900, .text-gray-800, .text-gray-700):not([class*="dark:text-"]) {
+  color: #e2e8f0;
+}
+.dark :is(.text-slate-600, .text-gray-600):not([class*="dark:text-"]) {
+  color: #94a3b8;
+}
+.dark .text-\[\#005A51\]:not([class*="dark:text-"]) {
+  color: #2dd4bf;
+}
+.dark :is(.bg-white, .bg-slate-50):not([class*="dark:bg-"]) :is(.text-slate-900, .text-slate-800, .text-slate-700, .text-gray-900, .text-gray-800, .text-gray-700):not([class*="dark:text-"]) {
+  color: #1e293b;
+}
+.dark :is(.bg-white, .bg-slate-50):not([class*="dark:bg-"]) :is(.text-slate-600, .text-gray-600):not([class*="dark:text-"]) {
+  color: #475569;
+}
+.dark :is(.bg-white, .bg-slate-50):not([class*="dark:bg-"]) .text-\[\#005A51\]:not([class*="dark:text-"]) {
+  color: #005a51;
+}
+.dark :is(.bg-white, .bg-slate-50, .bg-slate-100):not([class*="dark:bg-"]):is(.text-slate-900, .text-slate-800, .text-slate-700, .text-slate-600):not([class*="dark:text-"]) {
+  color: #1e293b;
+}
