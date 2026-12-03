@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { ProfileAvatar } from '../common/ProfileAvatar';
 import {
   useApp,
   calculateSixYearExpiry,
@@ -485,11 +486,7 @@ export const StudentPortalModule: React.FC = () => {
       {/* Student Identity & Account Card (View Only) */}
       <div className="bg-gradient-to-r from-[#005A51] via-[#007A6E] to-[#005A51] text-white rounded-xl p-5 shadow-sm border border-teal-700/60 flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
         <div className="flex items-center gap-4">
-          <img
-            src={currentStudent.photoUrl}
-            alt={currentStudent.fullName}
-            className="w-16 h-16 rounded-full object-cover border-2 border-amber-300 shadow-md bg-white shrink-0"
-          />
+          <ProfileAvatar photoUrl={currentStudent.photoUrl} gender={currentStudent.gender} name={currentStudent.fullName} className="w-16 h-16 rounded-full border-2 border-amber-300 shadow-md bg-white" />
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-lg font-bold text-white">{currentStudent.fullName}</h3>
@@ -734,11 +731,7 @@ export const StudentPortalModule: React.FC = () => {
 
                 <div className="p-4 space-y-3 text-xs">
                   <div className="flex items-center gap-4">
-                    <img
-                      src={currentStudent.photoUrl}
-                      alt={currentStudent.fullName}
-                      className="w-20 h-24 rounded-lg object-cover border-2 border-slate-200 dark:border-slate-700 shrink-0"
-                    />
+                    <ProfileAvatar photoUrl={currentStudent.photoUrl} gender={currentStudent.gender} name={currentStudent.fullName} className="w-20 h-24 rounded-lg border-2 border-slate-200 dark:border-slate-700" />
                     <div className="flex-1 space-y-1.5">
                       <div>
                         <span className="text-[10px] text-slate-400 uppercase block">Magaca Buuxa:</span>

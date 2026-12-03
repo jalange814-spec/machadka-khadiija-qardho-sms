@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { ProfileAvatar, genderForAccount } from '../common/ProfileAvatar';
 import { UserRole } from '../../types';
 import { canAccessModule } from '../../utils/rbac';
 import { resolveBreadcrumb } from '../../config/navigation';
@@ -57,6 +58,7 @@ export const Navbar: React.FC = () => {
     theme,
     toggleTheme,
     students,
+    teachers,
     authenticatedStudentId,
     setIsPortalLoginModalOpen,
     isSidebarCollapsed,
@@ -226,17 +228,12 @@ export const Navbar: React.FC = () => {
                 aria-expanded={isRoleDropdownOpen}
                 className="flex items-center gap-2 pl-1.5 pr-2 sm:px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors whitespace-nowrap"
               >
-                {currentUser.photoUrl || loggedInStudent?.photoUrl ? (
-                  <img
-                    src={currentUser.photoUrl || loggedInStudent?.photoUrl}
-                    alt={currentUser.fullName}
-                    className="w-6 h-6 rounded-full object-cover border border-[#FCA700]/70 shrink-0"
-                  />
-                ) : (
-                  <div className="w-6 h-6 rounded-full bg-[#005A51] text-white flex items-center justify-center text-[10px] font-bold shrink-0">
-                    {currentUser.fullName.charAt(0)}
-                  </div>
-                )}
+                <ProfileAvatar
+                  photoUrl={currentUser.photoUrl || loggedInStudent?.photoUrl}
+                  gender={genderForAccount(currentUser, students, teachers)}
+                  name={currentUser.fullName}
+                  className="w-6 h-6 rounded-full border border-[#FCA700]/70"
+                />
                 <div className="hidden lg:flex flex-col items-start text-left leading-tight">
                   <span className="font-bold text-slate-900 dark:text-slate-100 max-w-[120px] truncate">
                     {currentUser.fullName}

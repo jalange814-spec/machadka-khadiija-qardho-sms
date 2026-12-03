@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { ProfileAvatar } from '../common/ProfileAvatar';
 import {
   useApp,
   calculateSixYearExpiry,
@@ -570,11 +571,7 @@ export const PrintModal: React.FC = () => {
                       <div className="p-4 bg-gradient-to-b from-white to-teal-50/20">
                         <div className="flex gap-4 items-center">
                           <div className="w-24 h-28 rounded-lg overflow-hidden border-2 border-slate-300 shadow-xs shrink-0 bg-slate-100">
-                            <img
-                              src={student.photoUrl}
-                              alt={student.fullName}
-                              className="w-full h-full object-cover"
-                            />
+                            <ProfileAvatar photoUrl={student.photoUrl} gender={student.gender} name={student.fullName} className="w-full h-full" />
                           </div>
 
                           <div className="flex-1 space-y-1 text-xs">

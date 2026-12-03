@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { ProfileAvatar } from '../common/ProfileAvatar';
 import { useApp } from '../../context/AppContext';
 import { StaffMember, StaffLeaveRequest, PayrollRecord } from '../../types';
 import { ProfileImageUploader } from '../common/ProfileImageUploader';
@@ -105,7 +106,7 @@ export const HrPayrollModule: React.FC = () => {
     roleTitle: '',
     phone: '+252 90 7',
     email: '',
-    photoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&h=256&q=80',
+    photoUrl: '',
     basicSalary: 300,
     allowance: 50,
     joiningDate: new Date().toISOString().substring(0, 10),
@@ -156,7 +157,7 @@ export const HrPayrollModule: React.FC = () => {
       roleTitle: stf.roleTitle,
       phone: stf.phone,
       email: stf.email,
-      photoUrl: stf.photoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&h=256&q=80',
+      photoUrl: stf.photoUrl || '',
       basicSalary: stf.basicSalary,
       allowance: stf.allowance,
       joiningDate: stf.joiningDate,
@@ -441,14 +442,7 @@ export const HrPayrollModule: React.FC = () => {
                 <div>
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <div className="flex items-center gap-3">
-                      <img
-                        src={stf.photoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&h=256&q=80'}
-                        alt={stf.fullName}
-                        className="w-11 h-11 rounded-full object-cover border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
-                        onError={(e) => {
-                          (e.target as HTMLElement).style.display = 'none';
-                        }}
-                      />
+                      <ProfileAvatar photoUrl={stf.photoUrl} name={stf.fullName} className="w-11 h-11 rounded-full border border-slate-200 dark:border-slate-700" />
                       <div>
                         <span className="text-[10px] font-mono-numbers font-bold text-[#005A51] dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-2 py-0.5 rounded border border-teal-200 dark:border-teal-800">
                           {stf.id}

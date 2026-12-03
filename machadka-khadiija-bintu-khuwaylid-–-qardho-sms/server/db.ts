@@ -1051,7 +1051,7 @@ export async function createStudentWithAccount(
     studentInput.shift || matchedClass?.shift || 'Subax',
     issueDate,
     studentInput.status === 'Withdrawn' || studentInput.status === 'Dropped' ? 'Withdrawn' : studentInput.status || 'Active',
-    studentInput.photoUrl || 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=256&h=256&q=80',
+    studentInput.photoUrl || '',
     studentInput.bloodGroup || 'O+',
     studentInput.guardianName || '',
     studentInput.guardianPhone || '',

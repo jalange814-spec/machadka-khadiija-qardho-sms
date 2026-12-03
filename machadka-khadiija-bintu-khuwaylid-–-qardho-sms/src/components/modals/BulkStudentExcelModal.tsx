@@ -44,10 +44,6 @@ interface ParsedStudentRow {
   error?: string;
 }
 
-const DEFAULT_FEMALE_PHOTO =
-  'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=256&h=256&q=80';
-const DEFAULT_MALE_PHOTO =
-  'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=256&h=256&q=80';
 
 function normalizeKey(key: string): string {
   return key
@@ -400,7 +396,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
       shift: activeClass.shift || selectedShift,
       admissionDate: today,
       status: 'Active',
-      photoUrl: row.gender === 'Male' ? DEFAULT_MALE_PHOTO : DEFAULT_FEMALE_PHOTO,
+      photoUrl: '', // shown as an Islamic avatar until a photo is uploaded
       bloodGroup: row.bloodGroup || 'O+',
       guardianName: row.guardianName,
       guardianPhone: row.guardianPhone,

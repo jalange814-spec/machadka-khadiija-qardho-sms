@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { ProfileAvatar } from './ProfileAvatar';
 import { useApp } from '../../context/AppContext';
 import { GlobalSearchResponse, SearchCategory } from '../../types';
 import {
@@ -319,18 +320,7 @@ export const GlobalSearchBar: React.FC = () => {
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-8 h-8 rounded-full bg-[#00723A] text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden border border-[#FCA700]/60">
-                      {st.photoUrl ? (
-                        <img
-                          src={st.photoUrl}
-                          alt={st.fullName}
-                          className="w-full h-full object-cover"
-                          onError={(e) => {
-                            (e.target as HTMLElement).style.display = 'none';
-                          }}
-                        />
-                      ) : (
-                        st.fullName.charAt(0)
-                      )}
+                      <ProfileAvatar photoUrl={st.photoUrl} gender="Female" name={st.fullName} className="w-full h-full" />
                     </div>
                     <div className="min-w-0">
                       <div className="font-bold text-slate-900 dark:text-slate-100 truncate">

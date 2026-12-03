@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { ProfileAvatar } from '../common/ProfileAvatar';
 import { useApp } from '../../context/AppContext';
 import { Teacher, Gender } from '../../types';
 import { ProfileImageUploader } from '../common/ProfileImageUploader';
@@ -72,7 +73,7 @@ export const TeachersModule: React.FC = () => {
     gender: 'Male',
     phone: '+252 90 7',
     email: '',
-    photoUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=256&h=256&q=80',
+    photoUrl: '',
     specialization: '',
     qualification: '',
     joiningDate: new Date().toISOString().substring(0, 10),
@@ -106,7 +107,7 @@ export const TeachersModule: React.FC = () => {
       gender: t.gender,
       phone: t.phone,
       email: t.email,
-      photoUrl: t.photoUrl || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=256&h=256&q=80',
+      photoUrl: t.photoUrl || '',
       specialization: t.specialization,
       qualification: t.qualification,
       joiningDate: t.joiningDate,
@@ -158,14 +159,7 @@ export const TeachersModule: React.FC = () => {
               <div>
                 <div className="flex items-start justify-between gap-3 mb-3">
                   <div className="flex items-center gap-3">
-                    <img
-                      src={teacher.photoUrl || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=256&h=256&q=80'}
-                      alt={teacher.fullName}
-                      className="w-11 h-11 rounded-full object-cover border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = 'none';
-                      }}
-                    />
+                    <ProfileAvatar photoUrl={teacher.photoUrl} gender={teacher.gender} name={teacher.fullName} className="w-11 h-11 rounded-full border border-slate-200 dark:border-slate-700" />
                     <div>
                       <span className="text-[10px] font-mono-numbers font-bold text-[#005A51] dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-2 py-0.5 rounded border border-teal-200 dark:border-teal-800">
                         {teacher.id}

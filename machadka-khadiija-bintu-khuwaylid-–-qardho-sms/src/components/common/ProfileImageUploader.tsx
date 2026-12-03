@@ -14,31 +14,9 @@ interface ProfileImageUploaderProps {
   type?: 'student' | 'teacher' | 'staff' | 'logo';
 }
 
-const PRESET_AVATARS = {
-  student: [
-    'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1508214751196-bcfd4ca60f91?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=256&h=256&q=80',
-  ],
-  teacher: [
-    'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=256&h=256&q=80',
-  ],
-  staff: [
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=256&h=256&q=80',
-    'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=256&h=256&q=80',
-  ],
-  logo: [
-    '/assets/aistudio/43023dc8-5420-4f4c-b252-3e7c97702259_4598f701.jpg',
-  ],
+// Only the school logo has a preset; people get an Islamic avatar until a real photo is uploaded.
+const PRESET_AVATARS: Partial<Record<NonNullable<ProfileImageUploaderProps['type']>, string[]>> = {
+  logo: ['/assets/aistudio/43023dc8-5420-4f4c-b252-3e7c97702259_4598f701.jpg'],
 };
 
 export const ProfileImageUploader: React.FC<ProfileImageUploaderProps> = ({
@@ -86,7 +64,7 @@ export const ProfileImageUploader: React.FC<ProfileImageUploaderProps> = ({
     }
   };
 
-  const presets = PRESET_AVATARS[type] || PRESET_AVATARS.student;
+  const presets = PRESET_AVATARS[type] || [];
 
   return (
     <div className="space-y-2.5">
@@ -161,7 +139,8 @@ export const ProfileImageUploader: React.FC<ProfileImageUploaderProps> = ({
             </button>
           </div>
 
-          {/* Quick preset avatar selection */}
+          {/* Quick preset selection (school logo only) */}
+          {presets.length > 0 && (
           <div className="flex items-center gap-1.5 pt-1">
             <span className="text-[10px] text-slate-400 dark:text-slate-500">
               Tusaalooyin:
@@ -183,6 +162,16 @@ export const ProfileImageUploader: React.FC<ProfileImageUploaderProps> = ({
               ))}
             </div>
           </div>
+          )}
+          {currentImageUrl && type !== 'logo' && (
+            <button
+              type="button"
+              onClick={() => onImageChange('')}
+              className="text-[11px] font-semibold text-rose-600 hover:underline"
+            >
+              Ka saar sawirka
+            </button>
+          )}
         </div>
       </div>
 

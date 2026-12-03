@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { ProfileAvatar } from '../common/ProfileAvatar';
 import {
   useApp,
   calculateSixYearExpiry,
@@ -143,7 +144,7 @@ export const StudentsModule: React.FC = () => {
     shift: classes[0]?.shift || 'Subax',
     admissionDate: new Date().toISOString().substring(0, 10),
     status: 'Active',
-    photoUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=256&h=256&q=80',
+    photoUrl: '',
     bloodGroup: 'O+',
     guardianName: '',
     guardianPhone: '+252 90 7',
@@ -445,14 +446,7 @@ export const StudentsModule: React.FC = () => {
                     <tr key={s.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
-                          <img
-                            src={s.photoUrl}
-                            alt={s.fullName}
-                            className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0 bg-slate-100"
-                            onError={(e) => {
-                              (e.target as HTMLElement).style.display = 'none';
-                            }}
-                          />
+                          <ProfileAvatar photoUrl={s.photoUrl} gender={s.gender} name={s.fullName} className="w-9 h-9 rounded-full border border-slate-200" />
                           <div>
                             <div className="font-bold text-slate-900 hover:text-[#005A51] cursor-pointer" onClick={() => setViewingStudent(s)}>
                               {s.fullName}
@@ -684,11 +678,7 @@ export const StudentsModule: React.FC = () => {
               {/* Modal Header */}
               <div className="p-5 bg-gradient-to-r from-[#005A51] to-[#007A6E] text-white flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <img
-                    src={liveViewingStudent.photoUrl}
-                    alt={liveViewingStudent.fullName}
-                    className="w-14 h-14 rounded-full object-cover border-2 border-amber-300 shadow-sm"
-                  />
+                  <ProfileAvatar photoUrl={liveViewingStudent.photoUrl} gender={liveViewingStudent.gender} name={liveViewingStudent.fullName} className="w-14 h-14 rounded-full border-2 border-amber-300 shadow-sm" />
                   <div>
                     <div className="flex items-center gap-2">
                       <h3 className="text-base font-bold text-white">{liveViewingStudent.fullName}</h3>

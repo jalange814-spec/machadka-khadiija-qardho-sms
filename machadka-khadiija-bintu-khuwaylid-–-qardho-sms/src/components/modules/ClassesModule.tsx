@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { ProfileAvatar } from '../common/ProfileAvatar';
 import { useApp } from '../../context/AppContext';
 import { SchoolClass, Subject, StudyShift } from '../../types';
 import {
@@ -562,11 +563,7 @@ export const ClassesModule: React.FC = () => {
                         onChange={() => handleToggleStudent(s.id)}
                         className="w-4 h-4 text-[#005A51] rounded border-slate-300 focus:ring-[#005A51]"
                       />
-                      <img
-                        src={s.photoUrl}
-                        alt={s.fullName}
-                        className="w-7 h-7 rounded-full object-cover border border-slate-200"
-                      />
+                      <ProfileAvatar photoUrl={s.photoUrl} gender={s.gender} name={s.fullName} className="w-7 h-7 rounded-full border border-slate-200" />
                       <div>
                         <span className="font-bold text-slate-900">{s.fullName}</span>
                         <span className="text-[11px] text-slate-400 block font-mono-numbers">{s.id} · Roll: {s.rollNumber}</span>

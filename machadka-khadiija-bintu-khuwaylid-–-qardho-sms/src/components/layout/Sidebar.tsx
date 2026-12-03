@@ -5,6 +5,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { ProfileAvatar, genderForAccount } from '../common/ProfileAvatar';
 import { canAccessModule, getDefaultModuleForRole } from '../../utils/rbac';
 import { getVisibleNavigationGroups, resolveBreadcrumb } from '../../config/navigation';
 import {
@@ -30,6 +31,7 @@ export const Sidebar: React.FC = () => {
     leaveRequests,
     tickets,
     students,
+    teachers,
     authenticatedStudentId,
     currentRole,
     currentUser,
@@ -317,17 +319,12 @@ export const Sidebar: React.FC = () => {
             <>
               {currentUser && (
                 <div className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70">
-                  {avatarUrl ? (
-                    <img
-                      src={avatarUrl}
-                      alt={currentUser.fullName}
-                      className="w-8 h-8 rounded-full object-cover border border-[#FCA700]/70 shrink-0"
-                    />
-                  ) : (
-                    <div className="w-8 h-8 rounded-full bg-[#005A51] text-white flex items-center justify-center text-xs font-bold shrink-0">
-                      {currentUser.fullName.charAt(0)}
-                    </div>
-                  )}
+                  <ProfileAvatar
+                    photoUrl={avatarUrl}
+                    gender={genderForAccount(currentUser, students, teachers)}
+                    name={currentUser.fullName}
+                    className="w-8 h-8 rounded-full border border-[#FCA700]/70"
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                       {currentUser.fullName}
