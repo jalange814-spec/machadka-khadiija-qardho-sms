@@ -49,6 +49,7 @@ fs.writeFileSync(
       shouldAddHelpers: false, // Express parses bodies itself
       supportsResponseStreaming: true,
       maxDuration: 60,
+      regions: ['fra1'], // Frankfurt, next to the Neon database (eu-central-1)
     },
     null,
     2

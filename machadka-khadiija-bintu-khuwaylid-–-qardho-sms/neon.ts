@@ -12,6 +12,7 @@ export default defineConfig({
         "http://localhost:3101",
         "http://127.0.0.1:3101",
         "https://machadka-qardho-sms.onrender.com",
+        "https://machadka-khadiija-qardho-sms.vercel.app",
       ],
     },
   },
