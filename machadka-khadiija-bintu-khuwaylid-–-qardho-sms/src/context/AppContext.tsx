@@ -4,6 +4,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { startLiveTickets, type SealedTickets } from '../utils/liveTickets';
 
 // --- Activity / idle tracking -------------------------------------------------
 // Ticket polling pauses when the tab is hidden or the user has been idle, and the
@@ -694,10 +695,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isActive = () =>
       document.visibilityState === 'visible' && msSinceActivity() < POLL_IDLE_AFTER_MS;
 
+    // Live updates over Neon Realtime; while they stream, polling is skipped.
+    // If Realtime is unavailable, the 15-second poll below keeps working.
+    const live = startLiveTickets(async () => {
+      const res = await apiFetch('/api/realtime/tickets', { method: 'POST' });
+      if (!res.ok) throw new Error(`realtime seal failed (${res.status})`);
+      return (await res.json()) as SealedTickets;
+    }, refreshTickets);
+
     // Refresh once when the user comes back after the poll was paused.
     const resumeIfPaused = () => {
       if (paused && isActive()) {
         paused = false;
+        live.resume();
         refreshTickets();
       }
     };
@@ -740,9 +750,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (expireIfIdle()) return;
       if (!isActive()) {
         paused = true;
+        live.pause();
         return;
       }
-      refreshTickets();
+      if (!live.isLive()) refreshTickets();
     };
 
     // On a page reload, resume the clock from the stored timestamp so a session left
@@ -750,7 +761,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // setStoredToken() stamps it at login, so a fresh login is never caught here.
     lastActivityRef.current = 0;
     if (readLastActivity(0) === 0) lastActivityRef.current = Date.now();
-    if (expireIfIdle()) return;
+    if (expireIfIdle()) {
+      live.stop();
+      return;
+    }
     onActivity();
     refreshTickets();
     const timer = window.setInterval(tick, TICKET_POLL_MS);
@@ -758,12 +772,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', onActivity);
     return () => {
+      live.stop();
       window.clearInterval(timer);
       ACTIVITY_EVENTS.forEach((e) => window.removeEventListener(e, onActivity));
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', onActivity);
     };
-  }, [authToken, currentUser, refreshTickets, msSinceActivity]);
+  }, [authToken, currentUser, refreshTickets, msSinceActivity, apiFetch]);
 
   const fetchAuditLogs = useCallback(
     async (filters?: AuditLogFilters): Promise<AuditLog[]> => {

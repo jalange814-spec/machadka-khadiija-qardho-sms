@@ -5,7 +5,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { db, withDirectClient, NOW_TEXT_SQL } from './pg.ts';
+import { externalizeImages } from './storage.ts';
 import { hashPassword, isBcryptHash, verifyPassword } from './auth.ts';
 import {
   initialSettings,
@@ -66,34 +67,22 @@ import type {
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : path.resolve(process.cwd(), 'data');
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+try {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+} catch {
+  // Read-only filesystem (Vercel): the folder only holds optional one-time import files.
 }
 
-const DB_PATH = path.join(DATA_DIR, 'machadka.sqlite');
+export { db };
 
 /**
- * Soo celinta database (online): haddii fayl la yiraahdo "restore.sqlite" lagu shubo DATA_DIR,
- * marka server-ku kaco wuxuu noqonayaa database-ka cusub. Kii hore waa la kaydiyaa (backup).
+ * Schema (Postgres / Neon). Columns are unquoted, so Postgres stores them in
+ * lower case; server/pg.ts maps result rows back to camelCase. `user` is a
+ * reserved word in Postgres, so that one column is quoted. Timestamps stay TEXT
+ * ("YYYY-MM-DD HH:MM:SS", UTC) exactly as the SQLite version stored them.
+ * Run over the direct (non-pooled) connection, as Neon recommends for DDL.
  */
-(function restoreDatabaseIfProvided() {
-  const restorePath = path.join(DATA_DIR, 'restore.sqlite');
-  if (!fs.existsSync(restorePath)) return;
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  if (fs.existsSync(DB_PATH)) fs.renameSync(DB_PATH, path.join(DATA_DIR, `before-restore-${stamp}.sqlite`));
-  for (const ext of ['-wal', '-shm']) {
-    if (fs.existsSync(DB_PATH + ext)) fs.rmSync(DB_PATH + ext);
-  }
-  fs.renameSync(restorePath, DB_PATH);
-  console.log('[Machadka Qardho SMS] Database-ka waa laga soo celiyay restore.sqlite.');
-})();
-
-export const db = new DatabaseSync(DB_PATH);
-
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
-
+export const SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS students (
     id TEXT PRIMARY KEY,
     rollNumber TEXT NOT NULL,
@@ -151,7 +140,7 @@ db.exec(`
     timestamp TEXT NOT NULL,
     studentId TEXT,
     username TEXT,
-    user TEXT NOT NULL,
+    "user" TEXT NOT NULL,
     role TEXT NOT NULL,
     action TEXT NOT NULL,
     module TEXT NOT NULL,
@@ -236,19 +225,16 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_exam_cards_batch ON exam_cards(batchId);
   CREATE INDEX IF NOT EXISTS idx_exam_cards_student ON exam_cards(studentId);
   CREATE INDEX IF NOT EXISTS idx_exam_cards_class ON exam_cards(classId);
-`);
 
-// Non-destructive column migrations for existing SQLite databases
-function ensureColumn(table: string, column: string, definition: string): void {
-  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
-  if (!cols.some((c) => c.name === column)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-  }
+  -- Non-destructive column migrations (kept from the SQLite version)
+  ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS permissions TEXT;
+  ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS tokenVersion INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS lastLoginAt TEXT;
+`.replace(/datetime\('now'\)/g, NOW_TEXT_SQL);
+
+export async function initSchema(): Promise<void> {
+  await withDirectClient((client) => client.query(SCHEMA_SQL));
 }
-
-ensureColumn('user_accounts', 'permissions', 'TEXT');
-ensureColumn('user_accounts', 'tokenVersion', 'INTEGER NOT NULL DEFAULT 1');
-ensureColumn('user_accounts', 'lastLoginAt', 'TEXT');
 
 export interface DbUserRow {
   id: string;
@@ -370,8 +356,8 @@ export function sanitizeStudent(
   };
 }
 
-export function getKv<T>(key: string, fallback: T): T {
-  const row = db.prepare('SELECT value FROM kv_store WHERE key = ?').get(key) as { value: string } | undefined;
+export async function getKv<T>(key: string, fallback: T): Promise<T> {
+  const row = await db.prepare('SELECT value FROM kv_store WHERE key = ?').get(key) as { value: string } | undefined;
   if (!row) return fallback;
   try {
     return JSON.parse(row.value) as T;
@@ -380,14 +366,14 @@ export function getKv<T>(key: string, fallback: T): T {
   }
 }
 
-export function setKv<T>(key: string, value: T): void {
-  db.prepare(`
+export async function setKv<T>(key: string, value: T): Promise<void> {
+  await db.prepare(`
     INSERT INTO kv_store (key, value) VALUES (?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `).run(key, JSON.stringify(value));
 }
 
-export function insertAuditLog(entry: Omit<AuditLog, 'id' | 'timestamp'> & { id?: string; timestamp?: string }): AuditLog {
+export async function insertAuditLog(entry: Omit<AuditLog, 'id' | 'timestamp'> & { id?: string; timestamp?: string }): Promise<AuditLog> {
   const fullEntry: AuditLog = {
     id: entry.id || `LOG-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
     timestamp: entry.timestamp || new Date().toISOString().replace('T', ' ').substring(0, 19),
@@ -403,9 +389,9 @@ export function insertAuditLog(entry: Omit<AuditLog, 'id' | 'timestamp'> & { id?
     ipAddress: entry.ipAddress || '127.0.0.1',
   };
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO audit_logs (
-      id, timestamp, studentId, username, user, role, action, module, resource, status, details, ipAddress
+      id, timestamp, studentId, username, "user", role, action, module, resource, status, details, ipAddress
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     fullEntry.id,
@@ -563,28 +549,28 @@ const STANDARD_ACCOUNTS: Array<{
   },
 ];
 
-export function syncTeacherUserAccounts(teachersList: Teacher[]): void {
+export async function syncTeacherUserAccounts(teachersList: Teacher[]): Promise<void> {
   const defaultTeacherPass = process.env.SEED_TEACHER_PASS || 'admin';
-  const insertStmt = db.prepare(`
+  const insertStmt = await db.prepare(`
     INSERT OR IGNORE INTO user_accounts (
       id, username, email, passwordHash, fullName, role, photoUrl,
       linkedTeacherId, mustChangePassword, tokenVersion, status
     ) VALUES (?, ?, ?, ?, ?, 'Teacher', ?, ?, 0, 1, ?)
   `);
-  const updateMetaStmt = db.prepare(`
+  const updateMetaStmt = await db.prepare(`
     UPDATE user_accounts
     SET fullName = ?, email = ?, photoUrl = COALESCE(?, photoUrl)
     WHERE linkedTeacherId = ? AND role = 'Teacher'
   `);
 
   for (const t of teachersList) {
-    const existing = db
+    const existing = await db
       .prepare("SELECT * FROM user_accounts WHERE linkedTeacherId = ? OR lower(username) = lower(?)")
       .get(t.id, t.id.toLowerCase()) as DbUserRow | undefined;
 
     if (!existing) {
       const targetStatus: UserAccount['status'] = t.status === 'Resigned' ? 'Deactivated' : 'Active';
-      insertStmt.run(
+      await insertStmt.run(
         `USR-${t.id}`,
         t.id.toLowerCase(),
         t.email || `${t.id.toLowerCase()}@machadkakhadiija.edu.so`,
@@ -595,9 +581,9 @@ export function syncTeacherUserAccounts(teachersList: Teacher[]): void {
         targetStatus
       );
     } else if (existing.role === 'Teacher') {
-      updateMetaStmt.run(t.fullName, t.email || existing.email, t.photoUrl || null, t.id);
+      await updateMetaStmt.run(t.fullName, t.email || existing.email, t.photoUrl || null, t.id);
       if (!isBcryptHash(existing.passwordHash) && verifyPassword(defaultTeacherPass, existing.passwordHash)) {
-        db.prepare('UPDATE user_accounts SET passwordHash = ? WHERE id = ?').run(
+        await db.prepare('UPDATE user_accounts SET passwordHash = ? WHERE id = ?').run(
           hashPassword(defaultTeacherPass),
           existing.id
         );
@@ -606,18 +592,18 @@ export function syncTeacherUserAccounts(teachersList: Teacher[]): void {
   }
 }
 
-export function syncParentAccountForStudent(stu: {
+export async function syncParentAccountForStudent(stu: {
   id: string;
   rollNumber: string;
   guardianName: string;
   guardianPhone: string;
   status: string;
-}): void {
+}): Promise<void> {
   const cleanPhone = (stu.guardianPhone || '').trim();
   const parUsername = `par-${stu.rollNumber || stu.id}`.toLowerCase();
   const defaultParentPass = process.env.SEED_PARENT_PASS || 'admin';
 
-  const existingByPhoneOrUser = db
+  const existingByPhoneOrUser = await db
     .prepare(
       `SELECT u.* FROM user_accounts u
        WHERE u.role = 'Parent' AND (
@@ -634,7 +620,7 @@ export function syncParentAccountForStudent(stu: {
     .get(parUsername, cleanPhone, cleanPhone) as DbUserRow | undefined;
 
   const activeSiblings = cleanPhone
-    ? (db
+    ? (await db
         .prepare('SELECT id FROM students WHERE isDeleted = 0 AND guardianPhone = ?')
         .all(cleanPhone) as { id: string }[]
       ).map((r) => r.id)
@@ -652,13 +638,13 @@ export function syncParentAccountForStudent(stu: {
       }
     }
     const finalIds = Array.from(new Set([...currentIds, ...mergedIds]));
-    db.prepare('UPDATE user_accounts SET linkedStudentIds = ?, linkedStudentId = COALESCE(linkedStudentId, ?) WHERE id = ?').run(
+    await db.prepare('UPDATE user_accounts SET linkedStudentIds = ?, linkedStudentId = COALESCE(linkedStudentId, ?) WHERE id = ?').run(
       JSON.stringify(finalIds),
       stu.id,
       existingByPhoneOrUser.id
     );
   } else {
-    db.prepare(`
+    await db.prepare(`
       INSERT OR IGNORE INTO user_accounts (
         id, username, email, passwordHash, fullName, role,
         linkedStudentId, linkedStudentIds, mustChangePassword, tokenVersion, status
@@ -675,9 +661,9 @@ export function syncParentAccountForStudent(stu: {
   }
 }
 
-export function ensureStandardizedAccountsAndPolicies(): void {
+export async function ensureStandardizedAccountsAndPolicies(): Promise<void> {
   // 1. Ensure 6 standardized Admin roles + Institute account exist & use bcrypt
-  const insertStdStmt = db.prepare(`
+  const insertStdStmt = await db.prepare(`
     INSERT INTO user_accounts (
       id, username, email, passwordHash, fullName, role, photoUrl,
       mustChangePassword, tokenVersion, status
@@ -685,17 +671,17 @@ export function ensureStandardizedAccountsAndPolicies(): void {
   `);
 
   // Marka xogta dhabta ah la bilaabay (seed_disabled), akoonnada caadiga ah dib looma abuuro
-  const standardAccounts = getKv<boolean>('seed_disabled', false) ? [] : STANDARD_ACCOUNTS;
+  const standardAccounts = await getKv<boolean>('seed_disabled', false) ? [] : STANDARD_ACCOUNTS;
   for (const acc of standardAccounts) {
-    const byUsername = db
+    const byUsername = await db
       .prepare('SELECT * FROM user_accounts WHERE lower(username) = lower(?)')
       .get(acc.username) as DbUserRow | undefined;
 
     if (!byUsername) {
-      const byId = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(acc.id) as DbUserRow | undefined;
+      const byId = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(acc.id) as DbUserRow | undefined;
       if (byId) {
         const nextHash = isBcryptHash(byId.passwordHash) ? byId.passwordHash : hashPassword(acc.password);
-        db.prepare('UPDATE user_accounts SET username = ?, email = ?, role = ?, passwordHash = ? WHERE id = ?').run(
+        await db.prepare('UPDATE user_accounts SET username = ?, email = ?, role = ?, passwordHash = ? WHERE id = ?').run(
           acc.username,
           acc.email,
           acc.role,
@@ -703,7 +689,7 @@ export function ensureStandardizedAccountsAndPolicies(): void {
           byId.id
         );
       } else {
-        insertStdStmt.run(
+        await insertStdStmt.run(
           acc.id,
           acc.username,
           acc.email,
@@ -715,42 +701,62 @@ export function ensureStandardizedAccountsAndPolicies(): void {
       }
     } else {
       if (!isBcryptHash(byUsername.passwordHash)) {
-        db.prepare('UPDATE user_accounts SET passwordHash = ?, role = ?, email = ? WHERE id = ?').run(
+        await db.prepare('UPDATE user_accounts SET passwordHash = ?, role = ?, email = ? WHERE id = ?').run(
           hashPassword(acc.password),
           acc.role,
           acc.email,
           byUsername.id
         );
       } else if (byUsername.role !== acc.role) {
-        db.prepare('UPDATE user_accounts SET role = ? WHERE id = ?').run(acc.role, byUsername.id);
+        await db.prepare('UPDATE user_accounts SET role = ? WHERE id = ?').run(acc.role, byUsername.id);
       }
     }
   }
 
   // 2. Sync teacher accounts & upgrade legacy scrypt hashes to bcrypt
-  const teachersList = getKv<Teacher[]>('teachers', initialTeachers);
-  syncTeacherUserAccounts(teachersList);
+  const teachersList = await getKv<Teacher[]>('teachers', initialTeachers);
+  await syncTeacherUserAccounts(teachersList);
 
   // 3. Ensure active students have bcrypt accounts & grouped parent accounts
-  const allStudents = db.prepare('SELECT * FROM students WHERE isDeleted = 0').all() as unknown as DbStudentRow[];
+  const allStudents = await db.prepare('SELECT * FROM students WHERE isDeleted = 0').all() as unknown as DbStudentRow[];
   const defaultStudentPass = process.env.SEED_STUDENT_PASS || 'admin';
   const defaultParentPass = process.env.SEED_PARENT_PASS || 'admin';
 
-  const insertStudentAccStmt = db.prepare(`
+  const insertStudentAccStmt = await db.prepare(`
     INSERT OR IGNORE INTO user_accounts (
       id, username, email, passwordHash, fullName, role, photoUrl,
       linkedStudentId, mustChangePassword, tokenVersion, status
     ) VALUES (?, ?, ?, ?, ?, 'Student', ?, ?, 0, 1, 'Active')
   `);
 
+  // Load the accounts once: with Postgres each query is a network round trip, and
+  // checking every student one by one made start-up take minutes.
+  const accountRows = await db
+    .prepare("SELECT * FROM user_accounts WHERE role IN ('Student', 'Parent')")
+    .all() as unknown as DbUserRow[];
+  const studentAccByStudentId = new Map<string, DbUserRow>();
+  const parentLinkedIds = new Set<string>();
+  for (const acc of accountRows) {
+    if (acc.role === 'Student' && acc.linkedStudentId) {
+      if (!studentAccByStudentId.has(acc.linkedStudentId)) studentAccByStudentId.set(acc.linkedStudentId, acc);
+    } else if (acc.role === 'Parent') {
+      if (acc.linkedStudentId) parentLinkedIds.add(acc.linkedStudentId);
+      if (acc.linkedStudentIds) {
+        try {
+          for (const id of JSON.parse(acc.linkedStudentIds) as string[]) parentLinkedIds.add(id);
+        } catch {
+          /* malformed list: the per-student sync below repairs it */
+        }
+      }
+    }
+  }
+
   for (const s of allStudents) {
     const uniqueUsername = generateMachadStudentUsername(s.id);
-    const stuAcc = db
-      .prepare("SELECT * FROM user_accounts WHERE linkedStudentId = ? AND role = 'Student'")
-      .get(s.id) as DbUserRow | undefined;
+    const stuAcc = studentAccByStudentId.get(s.id);
 
     if (!stuAcc) {
-      insertStudentAccStmt.run(
+      await insertStudentAccStmt.run(
         `USR-${s.id}`,
         uniqueUsername,
         `${s.id.toLowerCase()}@student.machadkakhadiija.edu.so`,
@@ -760,26 +766,30 @@ export function ensureStandardizedAccountsAndPolicies(): void {
         s.id
       );
     } else if (!isBcryptHash(stuAcc.passwordHash) && verifyPassword(defaultStudentPass, stuAcc.passwordHash)) {
-      db.prepare('UPDATE user_accounts SET passwordHash = ? WHERE id = ?').run(
+      await db.prepare('UPDATE user_accounts SET passwordHash = ? WHERE id = ?').run(
         hashPassword(defaultStudentPass),
         stuAcc.id
       );
     }
 
-    syncParentAccountForStudent({
-      id: s.id,
-      rollNumber: s.rollNumber,
-      guardianName: s.guardianName,
-      guardianPhone: s.guardianPhone,
-      status: s.status,
-    });
+    // Students already linked to a parent account need no work; the sync (which
+    // also groups siblings by guardian phone) only runs for the ones that are not.
+    if (!parentLinkedIds.has(s.id)) {
+      await syncParentAccountForStudent({
+        id: s.id,
+        rollNumber: s.rollNumber,
+        guardianName: s.guardianName,
+        guardianPhone: s.guardianPhone,
+        status: s.status,
+      });
+    }
   }
 
   // Upgrade any remaining scrypt Parent hashes that match defaultParentPass
-  const parentRows = db.prepare("SELECT * FROM user_accounts WHERE role = 'Parent'").all() as unknown as DbUserRow[];
+  const parentRows = accountRows.filter((a) => a.role === 'Parent');
   for (const p of parentRows) {
     if (!isBcryptHash(p.passwordHash) && verifyPassword(defaultParentPass, p.passwordHash)) {
-      db.prepare('UPDATE user_accounts SET passwordHash = ? WHERE id = ?').run(
+      await db.prepare('UPDATE user_accounts SET passwordHash = ? WHERE id = ?').run(
         hashPassword(defaultParentPass),
         p.id
       );
@@ -787,9 +797,9 @@ export function ensureStandardizedAccountsAndPolicies(): void {
   }
 
   // 4. Ensure RBAC policies KV includes all 10 roles
-  const existingPolicies = getKv<RbacPermissionPolicy[] | null>('rbacPolicies', null);
+  const existingPolicies = await getKv<RbacPermissionPolicy[] | null>('rbacPolicies', null);
   if (!existingPolicies || !Array.isArray(existingPolicies) || existingPolicies.length === 0) {
-    setKv('rbacPolicies', DEFAULT_RBAC_POLICIES);
+    await setKv('rbacPolicies', DEFAULT_RBAC_POLICIES);
   } else {
     let changed = false;
     const updated = [...existingPolicies];
@@ -800,18 +810,18 @@ export function ensureStandardizedAccountsAndPolicies(): void {
       }
     }
     if (changed) {
-      setKv('rbacPolicies', updated);
+      await setKv('rbacPolicies', updated);
     }
   }
 }
 
-export function seedDatabaseIfEmpty(): void {
-  const seedDisabled = getKv<boolean>('seed_disabled', false);
-  const studentCount = (db.prepare('SELECT COUNT(*) as cnt FROM students').get() as { cnt: number }).cnt;
-  const userCount = (db.prepare('SELECT COUNT(*) as cnt FROM user_accounts').get() as { cnt: number }).cnt;
+export async function seedDatabaseIfEmpty(): Promise<void> {
+  const seedDisabled = await getKv<boolean>('seed_disabled', false);
+  const studentCount = (await db.prepare('SELECT COUNT(*) as cnt FROM students').get() as { cnt: number }).cnt;
+  const userCount = (await db.prepare('SELECT COUNT(*) as cnt FROM user_accounts').get() as { cnt: number }).cnt;
 
   if (studentCount === 0 && !seedDisabled) {
-    const insertStudentStmt = db.prepare(`
+    const insertStudentStmt = await db.prepare(`
       INSERT INTO students (
         id, rollNumber, fullName, arabicName, gender, birthDate, classId, section, shift,
         admissionDate, status, photoUrl, bloodGroup, guardianName, guardianPhone,
@@ -825,7 +835,7 @@ export function seedDatabaseIfEmpty(): void {
       const expiryDate = s.idCardExpiryDate || calculateSixYearExpiry(issueDate);
       const uniqueUsername = generateMachadStudentUsername(s.id);
       const matchedCls = initialClasses.find((c) => c.id === s.classId);
-      insertStudentStmt.run(
+      await insertStudentStmt.run(
         s.id,
         s.rollNumber,
         s.fullName,
@@ -877,14 +887,14 @@ export function seedDatabaseIfEmpty(): void {
   ];
 
   for (const [k, v] of kvDefaults) {
-    const exists = db.prepare('SELECT 1 FROM kv_store WHERE key = ?').get(k);
+    const exists = await db.prepare('SELECT 1 FROM kv_store WHERE key = ?').get(k);
     if (!exists) {
-      setKv(k, seedDisabled && Array.isArray(v) && k !== 'rbacPolicies' ? [] : v);
+      await setKv(k, seedDisabled && Array.isArray(v) && k !== 'rbacPolicies' ? [] : v);
     }
   }
 
   if (userCount === 0 && !seedDisabled) {
-    const insertUserStmt = db.prepare(`
+    const insertUserStmt = await db.prepare(`
       INSERT OR IGNORE INTO user_accounts (
         id, username, email, passwordHash, fullName, role, photoUrl,
         linkedTeacherId, linkedStaffId, linkedStudentId, linkedStudentIds,
@@ -894,7 +904,7 @@ export function seedDatabaseIfEmpty(): void {
 
     for (const u of initialUserAccounts) {
       const matchedStd = STANDARD_ACCOUNTS.find((sa) => sa.username === u.username);
-      insertUserStmt.run(
+      await insertUserStmt.run(
         u.id,
         u.username,
         u.email,
@@ -913,28 +923,28 @@ export function seedDatabaseIfEmpty(): void {
   }
 
   // Run idempotent standardization & bcrypt upgrade on every startup
-  ensureStandardizedAccountsAndPolicies();
+  await ensureStandardizedAccountsAndPolicies();
 
-  const auditCount = (db.prepare('SELECT COUNT(*) as cnt FROM audit_logs').get() as { cnt: number }).cnt;
+  const auditCount = (await db.prepare('SELECT COUNT(*) as cnt FROM audit_logs').get() as { cnt: number }).cnt;
   if (auditCount === 0 && !seedDisabled) {
     for (const log of initialAuditLogs) {
-      insertAuditLog({
+      await insertAuditLog({
         ...log,
         username: log.user,
         status: 'Success',
       });
     }
   }
-  const staffAttCount = (db.prepare('SELECT COUNT(*) as cnt FROM staff_attendance').get() as { cnt: number }).cnt;
+  const staffAttCount = (await db.prepare('SELECT COUNT(*) as cnt FROM staff_attendance').get() as { cnt: number }).cnt;
   if (staffAttCount === 0 && !seedDisabled) {
     const todayDate = new Date().toISOString().substring(0, 10);
-    const insertStaffAttStmt = db.prepare(`
+    const insertStaffAttStmt = await db.prepare(`
       INSERT INTO staff_attendance (
         id, date, staffId, personName, department, roleTitle, status, checkInTime, checkOutTime, remarks, recordedBy
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const stf of initialStaffMembers) {
-      insertStaffAttStmt.run(
+      await insertStaffAttStmt.run(
         `SATT-${todayDate}-${stf.id}`,
         todayDate,
         stf.id,
@@ -949,7 +959,7 @@ export function seedDatabaseIfEmpty(): void {
       );
     }
     for (const tch of initialTeachers) {
-      insertStaffAttStmt.run(
+      await insertStaffAttStmt.run(
         `SATT-${todayDate}-${tch.id}`,
         todayDate,
         tch.id,
@@ -966,8 +976,8 @@ export function seedDatabaseIfEmpty(): void {
   }
 }
 
-export function resetAllToSeed(): void {
-  db.exec(`
+export async function resetAllToSeed(): Promise<void> {
+  await db.exec(`
     DELETE FROM students;
     DELETE FROM user_accounts;
     DELETE FROM audit_logs;
@@ -976,11 +986,11 @@ export function resetAllToSeed(): void {
     DELETE FROM exam_cards;
     DELETE FROM exam_card_batches;
   `);
-  seedDatabaseIfEmpty();
+  await seedDatabaseIfEmpty();
 }
 
-export function getNextStudentSequence(): number {
-  const rows = db.prepare('SELECT id FROM students').all() as { id: string }[];
+export async function getNextStudentSequence(): Promise<number> {
+  const rows = await db.prepare('SELECT id FROM students').all() as { id: string }[];
   const maxExisting = rows.reduce((max, row) => {
     const match = row.id.match(/(\d+)$/);
     const n = match ? parseInt(match[1], 10) : 0;
@@ -989,19 +999,20 @@ export function getNextStudentSequence(): number {
   return maxExisting + 1;
 }
 
-export function createStudentWithAccount(
+export async function createStudentWithAccount(
   studentInput: Omit<Student, 'id' | 'portalUsername'> & { portalUsername?: string; portalPassword?: string }
-): { student: Student; initialPassword: string } {
-  const classes = getKv<SchoolClass[]>('classes', initialClasses);
-  const nextNum = getNextStudentSequence();
+): Promise<{ student: Student; initialPassword: string }> {
+  const classes = await getKv<SchoolClass[]>('classes', initialClasses);
+  const nextNum = await getNextStudentSequence();
   const newId = `STU-2026-${String(nextNum).padStart(3, '0')}`;
   const matchedClass = classes.find((c) => c.id === studentInput.classId);
   const issueDate = studentInput.idCardIssueDate || studentInput.admissionDate || new Date().toISOString().substring(0, 10);
   const expiryDate = studentInput.idCardExpiryDate || calculateSixYearExpiry(issueDate);
   const uniqueUsername = generateMachadStudentUsername(newId);
   const initialPassword = 'admin';
+  if (studentInput.photoUrl) studentInput = { ...studentInput, photoUrl: await externalizeImages(studentInput.photoUrl) };
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO students (
       id, rollNumber, fullName, arabicName, gender, birthDate, classId, section, shift,
       admissionDate, status, photoUrl, bloodGroup, guardianName, guardianPhone,
@@ -1034,7 +1045,7 @@ export function createStudentWithAccount(
     studentInput.idCardStatus || 'Active'
   );
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO user_accounts (
       id, username, email, passwordHash, fullName, role, photoUrl,
       linkedStudentId, mustChangePassword, tokenVersion, status
@@ -1051,7 +1062,7 @@ export function createStudentWithAccount(
   );
 
   // Also create or link a Parent account for this student's guardian
-  syncParentAccountForStudent({
+  await syncParentAccountForStudent({
     id: newId,
     rollNumber: studentInput.rollNumber || String(nextNum + 100),
     guardianName: studentInput.guardianName || '',
@@ -1059,7 +1070,7 @@ export function createStudentWithAccount(
     status: studentInput.status || 'Active',
   });
 
-  const row = db.prepare('SELECT * FROM students WHERE id = ?').get(newId) as unknown as DbStudentRow;
+  const row = await db.prepare('SELECT * FROM students WHERE id = ?').get(newId) as unknown as DbStudentRow;
   return {
     student: sanitizeStudent(row, true),
     initialPassword,
@@ -1093,59 +1104,34 @@ export type {
 };
 
 /**
- * Hal mar: tirtir dhammaan xogta tijaabada si xog dhab ah loo geliyo.
- * Waxaa la hayaa: akoonnada 'admin' (Khadar) iyo 'institute', settings-ka iyo RBAC.
- * Ka hor tirtirka waxaa la sameeyaa backup: data/backup-before-wipe-YYYY-MM-DD.sqlite
+ * Hal mar (taariikh): xogta tijaabada waxaa la tirtiray December 2026, markii nidaamku ku jiray SQLite.
+ * Postgres-ka (Neon) tirtir dambe lama sameeyo: xogta la soo guuriyay waxay wadataa calanka
+ * 'data_wipe_2026_12_v1'. Database cusub oo madhan: kaliya calammada ayaa la dhigaa si
+ * xogta tijaabada (seed) aan loo gelin. Database xog leh oo calan la'aan ah: waxba lama tirtiro.
+ * Backup: Neon point-in-time restore (branch).
  */
-function wipeAllDataOnce(): void {
-  if (getKv<boolean>('data_wipe_2026_12_v1', false)) return;
+async function wipeAllDataOnce(): Promise<void> {
+  if (await getKv<boolean>('data_wipe_2026_12_v1', false)) return;
 
-  const backupPath = path.join(DATA_DIR, `backup-before-wipe-${new Date().toISOString().slice(0, 10)}.sqlite`);
-  try {
-    if (!fs.existsSync(backupPath)) {
-      db.exec(`VACUUM INTO '${backupPath.replace(/'/g, "''")}'`);
-    }
-  } catch (err) {
-    console.error('[Machadka Qardho SMS] Backup-ka wuu fashilmay, tirtirka waa la joojiyay:', err);
+  const studentCount = (await db.prepare('SELECT COUNT(*) as cnt FROM students').get() as { cnt: number }).cnt;
+  if (studentCount > 0) {
+    console.warn('[Machadka Qardho SMS] data_wipe_2026_12_v1 calan ma jiro laakiin xog ayaa jirta - waxba lama tirtirin.');
+    await setKv('data_wipe_2026_12_v1', true);
     return;
   }
-
-  const emptyCollections = [
-    'classes', 'subjects', 'teachers', 'attendance', 'exams', 'marks',
-    'feeStructures', 'invoices', 'payments', 'incomes', 'expenses', 'staff',
-    'leaveRequests', 'payroll', 'timetable', 'announcements', 'tickets',
-  ];
-
-  db.exec('BEGIN');
-  try {
-    db.exec(`
-      DELETE FROM exam_cards;
-      DELETE FROM exam_card_batches;
-      DELETE FROM staff_attendance;
-      DELETE FROM audit_logs;
-      DELETE FROM students;
-    `);
-    db.prepare("DELETE FROM user_accounts WHERE lower(username) NOT IN ('admin', 'institute')").run();
-    for (const key of emptyCollections) setKv(key, []);
-    setKv('seed_disabled', true);
-    setKv('data_wipe_2026_12_v1', true);
-    db.exec('COMMIT');
-    console.log(`[Machadka Qardho SMS] Xogta tijaabada waa la tirtiray. Backup: ${backupPath}`);
-  } catch (err) {
-    db.exec('ROLLBACK');
-    console.error('[Machadka Qardho SMS] Tirtirka wuu fashilmay, waxba lama beddelin:', err);
-  }
+  await db.transaction(async () => {
+    await setKv('seed_disabled', true);
+    await setKv('data_wipe_2026_12_v1', true);
+  });
 }
-wipeAllDataOnce();
 
-seedDatabaseIfEmpty();
 
 /**
  * Optional one-time admin password reset from environment variables.
  * Set ADMIN_RESET_USERNAME + ADMIN_RESET_PASSWORD (in .env, AI Studio Secrets or Render),
  * start the server once, then REMOVE the variables. The password is hashed and never logged.
  */
-function applyAdminPasswordResetFromEnv(): void {
+async function applyAdminPasswordResetFromEnv(): Promise<void> {
   const username = (process.env.ADMIN_RESET_USERNAME || '').trim();
   const password = process.env.ADMIN_RESET_PASSWORD || '';
   if (!username || !password) return;
@@ -1153,43 +1139,41 @@ function applyAdminPasswordResetFromEnv(): void {
     console.warn('[Machadka Qardho SMS] ADMIN_RESET_PASSWORD must be at least 8 characters - reset skipped.');
     return;
   }
-  const row = db
+  const row = await db
     .prepare('SELECT id FROM user_accounts WHERE lower(username) = lower(?)')
     .get(username) as { id: string } | undefined;
   if (!row) {
     console.warn(`[Machadka Qardho SMS] ADMIN_RESET_USERNAME "${username}" not found - reset skipped.`);
     return;
   }
-  db.prepare(
+  await db.prepare(
     "UPDATE user_accounts SET passwordHash = ?, mustChangePassword = 0, status = 'Active', tokenVersion = tokenVersion + 1 WHERE id = ?"
   ).run(hashPassword(password), row.id);
   console.log(`[Machadka Qardho SMS] Password reset applied for "${username}". Remove ADMIN_RESET_PASSWORD now.`);
 }
-applyAdminPasswordResetFromEnv();
 
 /**
  * One-time: set EVERY account's password to "admin" (test system).
  * Runs once (flag stored in kv_store). To run it again, delete the
  * kv_store row with key 'credentials_all_admin_v1'.
  */
-function applyUniformTestPasswords(): void {
-  if (getKv<boolean>('credentials_all_admin_v1', false)) return;
+async function applyUniformTestPasswords(): Promise<void> {
+  if (await getKv<boolean>('credentials_all_admin_v1', false)) return;
   const hash = hashPassword('admin');
-  const result = db
+  const result = await db
     .prepare("UPDATE user_accounts SET passwordHash = ?, mustChangePassword = 0, tokenVersion = tokenVersion + 1")
     .run(hash);
-  setKv('credentials_all_admin_v1', true);
+  await setKv('credentials_all_admin_v1', true);
   console.log(`[Machadka Qardho SMS] Password "admin" set for ${result.changes} accounts.`);
 }
-applyUniformTestPasswords();
 
 /**
  * Hal mar: abuur fasallada Machadka (Xadaano, Fasalka 4aad-8aad, Mustawaha 1aad-6aad),
  * mid kasta laba xilli: Subax (صباحي) iyo Galab (مسائي).
  * Fasal hore u jira (isku magac + xilli) lama labalaabo.
  */
-function setupInstituteClassesOnce(): void {
-  if (getKv<boolean>('classes_setup_2026_12_v1', false)) return;
+async function setupInstituteClassesOnce(): Promise<void> {
+  if (await getKv<boolean>('classes_setup_2026_12_v1', false)) return;
   const levels = [
     'الحضانة',
     'الصف الرابع',
@@ -1204,9 +1188,9 @@ function setupInstituteClassesOnce(): void {
     'المستوى الخامس الثانوي',
     'المستوى السادس الثانوي',
   ];
-  const settings = getKv<{ academicYear?: string }>('settings', {});
+  const settings = await getKv<{ academicYear?: string }>('settings', {});
   const academicYear = settings.academicYear || '2026-2027';
-  const existing = getKv<SchoolClass[]>('classes', []);
+  const existing = await getKv<SchoolClass[]>('classes', []);
   const next: SchoolClass[] = [...existing];
   let n = 0;
   levels.forEach((name, i) => {
@@ -1226,19 +1210,18 @@ function setupInstituteClassesOnce(): void {
       n++;
     });
   });
-  setKv('classes', next);
-  setKv('classes_setup_2026_12_v1', true);
+  await setKv('classes', next);
+  await setKv('classes_setup_2026_12_v1', true);
   console.log(`[Machadka Qardho SMS] ${n} fasal ayaa la abuuray.`);
 }
-setupInstituteClassesOnce();
 
 /**
  * Hal mar: soo geli ardayda ku jirta data/import-ardayda-2026-12.json
  * (185 arday oo laga keenay CSV-yadii hore). Ardayga isku magac iyo fasal ah lama labalaabo.
  */
-function importStudentsFileOnce(): void {
+async function importStudentsFileOnce(): Promise<void> {
   const FLAG = 'students_import_2026_12_v1';
-  if (getKv<boolean>(FLAG, false)) return;
+  if (await getKv<boolean>(FLAG, false)) return;
   const file = path.join(DATA_DIR, 'import-ardayda-2026-12.json');
   if (!fs.existsSync(file)) return;
 
@@ -1261,28 +1244,28 @@ function importStudentsFileOnce(): void {
     return;
   }
 
-  const classes = getKv<SchoolClass[]>('classes', []);
+  const classes = await getKv<SchoolClass[]>('classes', []);
   const today = new Date().toISOString().substring(0, 10);
   let added = 0;
   let skipped = 0;
   const missingClasses = new Set<string>();
 
-  db.exec('BEGIN');
   try {
+    await db.transaction(async () => {
     for (const s of list) {
       const cls = classes.find((c) => c.name.trim() === s.className && (c.shift || 'Subax') === s.shift);
       if (!cls) {
         missingClasses.add(`${s.className} (${s.shift})`);
         continue;
       }
-      const dup = db
+      const dup = await db
         .prepare('SELECT 1 FROM students WHERE isDeleted = 0 AND lower(fullName) = lower(?) AND classId = ?')
         .get(s.fullName, cls.id);
       if (dup) {
         skipped++;
         continue;
       }
-      const { student } = createStudentWithAccount({
+      const { student } = await createStudentWithAccount({
         rollNumber: '',
         fullName: s.fullName,
         arabicName: '',
@@ -1302,58 +1285,55 @@ function importStudentsFileOnce(): void {
         emergencyContact: s.guardianPhone,
         notes: s.notes,
       } as unknown as Parameters<typeof createStudentWithAccount>[0]);
-      db.prepare("UPDATE user_accounts SET mustChangePassword = 0 WHERE linkedStudentId = ? AND role = 'Student'").run(
+      await db.prepare("UPDATE user_accounts SET mustChangePassword = 0 WHERE linkedStudentId = ? AND role = 'Student'").run(
         student.id
       );
       added++;
     }
-    if (missingClasses.size === 0) setKv(FLAG, true);
-    db.exec('COMMIT');
+    if (missingClasses.size === 0) await setKv(FLAG, true);
+    });
     console.log(
       `[Machadka Qardho SMS] Ardayda: ${added} la geliyay, ${skipped} hore u jiray.` +
         (missingClasses.size ? ` Fasallo la waayay: ${Array.from(missingClasses).join(', ')}` : '')
     );
   } catch (err) {
-    db.exec('ROLLBACK');
     console.error('[Machadka Qardho SMS] Soo gelinta ardayda way fashilantay, waxba lama beddelin:', err);
   }
 }
-importStudentsFileOnce();
 
 /**
  * Hal mar: Mustawaha 4aad (المستوى الرابع الثانوي) waa Galab, ma aha Subax.
  * Haddii ardaydaas hore loogu geliyay fasalka Subax, u wareeji fasalka Galab.
  */
-function fixMustawaha4ShiftOnce(): void {
+async function fixMustawaha4ShiftOnce(): Promise<void> {
   const FLAG = 'fix_mustawaha4_galab_v1';
-  if (getKv<boolean>(FLAG, false)) return;
+  if (await getKv<boolean>(FLAG, false)) return;
   const file = path.join(DATA_DIR, 'import-ardayda-2026-12.json');
   if (!fs.existsSync(file)) return;
   const LEVEL = 'المستوى الرابع الثانوي';
-  const classes = getKv<SchoolClass[]>('classes', []);
+  const classes = await getKv<SchoolClass[]>('classes', []);
   const subax = classes.find((c) => c.name.trim() === LEVEL && (c.shift || 'Subax') === 'Subax');
   const galab = classes.find((c) => c.name.trim() === LEVEL && c.shift === 'Galab');
   if (!subax || !galab) return;
   const names = (JSON.parse(fs.readFileSync(file, 'utf8')) as { className: string; fullName: string }[])
     .filter((s) => s.className === LEVEL)
     .map((s) => s.fullName.toLowerCase());
-  const stmt = db.prepare(
+  const stmt = await db.prepare(
     "UPDATE students SET classId = ?, section = ?, shift = 'Galab', updatedAt = datetime('now') WHERE isDeleted = 0 AND classId = ? AND lower(fullName) = ?"
   );
   let moved = 0;
-  for (const n of names) moved += Number(stmt.run(galab.id, galab.section, subax.id, n).changes || 0);
-  setKv(FLAG, true);
+  for (const n of names) moved += Number((await stmt.run(galab.id, galab.section, subax.id, n)).changes || 0);
+  await setKv(FLAG, true);
   if (moved) console.log(`[Machadka Qardho SMS] ${moved} arday oo Mustawaha 4aad ah ayaa loo wareejiyay Galab.`);
 }
-fixMustawaha4ShiftOnce();
 
 /**
  * Hal mar: geli macallimiinta Machadka (Macalimiinta_xogtooda.docx) iyo akoonka Maamulaha.
  * Macallin kasta wuxuu helayaa akoon (username tch-XX, password admin) via syncTeacherUserAccounts.
  */
-function importTeachersOnce(): void {
+async function importTeachersOnce(): Promise<void> {
   const FLAG = 'teachers_import_2026_12_v1';
-  if (getKv<boolean>(FLAG, false)) return;
+  if (await getKv<boolean>(FLAG, false)) return;
 
   const newTeachers: Array<{ fullName: string; phone: string; gender: 'Male' | 'Female'; shift: string }> = [
     { fullName: 'Xamdi Maxamed Siciid', phone: '907613596', gender: 'Female', shift: 'Labada gelin (Subax & Galab)' },
@@ -1364,7 +1344,7 @@ function importTeachersOnce(): void {
     { fullName: 'Caynaanshe Siciid Darwiish', phone: '907814768', gender: 'Female', shift: 'Gelinka hore (Subax)' },
   ];
 
-  const teachersList = getKv<Teacher[]>('teachers', []);
+  const teachersList = await getKv<Teacher[]>('teachers', []);
   let maxNum = teachersList.reduce((max, t) => {
     const m = /^TCH-(\d+)$/i.exec(t.id);
     return m ? Math.max(max, Number(m[1])) : max;
@@ -1391,21 +1371,36 @@ function importTeachersOnce(): void {
     } as Teacher);
     added++;
   }
-  setKv('teachers', teachersList);
-  syncTeacherUserAccounts(teachersList);
-  db.prepare("UPDATE user_accounts SET mustChangePassword = 0 WHERE role = 'Teacher'").run();
+  await setKv('teachers', teachersList);
+  await syncTeacherUserAccounts(teachersList);
+  await db.prepare("UPDATE user_accounts SET mustChangePassword = 0 WHERE role = 'Teacher'").run();
 
   // Maamulaha: Axmed Khalif Ceegaag (Administrator)
-  const hasAxmed = db.prepare("SELECT 1 FROM user_accounts WHERE lower(username) = 'axmed'").get();
+  const hasAxmed = await db.prepare("SELECT 1 FROM user_accounts WHERE lower(username) = 'axmed'").get();
   if (!hasAxmed) {
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO user_accounts (
         id, username, email, passwordHash, fullName, role, mustChangePassword, tokenVersion, status
       ) VALUES (?, 'axmed', ?, ?, ?, 'Administrator', 0, 1, 'Active')
     `).run('USR-ADM-AXMED', 'axmed@machadkakhadiija.edu.so', hashPassword('admin'), 'Axmed Khalif Ceegaag');
   }
 
-  setKv(FLAG, true);
+  await setKv(FLAG, true);
   console.log(`[Machadka Qardho SMS] ${added} macallin ayaa la geliyay; akoonka Maamulaha (axmed) waa diyaar.`);
 }
-importTeachersOnce();
+
+/**
+ * Start-up sequence (was top-level code in the SQLite version). Runs once,
+ * in order, before the server starts listening.
+ */
+export async function initDatabase(): Promise<void> {
+  await initSchema();
+  await wipeAllDataOnce();
+  await seedDatabaseIfEmpty();
+  await applyAdminPasswordResetFromEnv();
+  await applyUniformTestPasswords();
+  await setupInstituteClassesOnce();
+  await importStudentsFileOnce();
+  await fixMustawaha4ShiftOnce();
+  await importTeachersOnce();
+}

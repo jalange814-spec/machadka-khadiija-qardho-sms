@@ -3,13 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import 'dotenv/config';
+import dotenv from 'dotenv';
+// Neon writes its variables to .env.local (neon deploy / neon env pull); .env may hold the rest.
+dotenv.config({ path: ['.env.local', '.env'], quiet: true });
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   db,
+  initDatabase,
   getKv,
   setKv,
   insertAuditLog,
@@ -21,6 +24,8 @@ import {
   syncTeacherUserAccounts,
 } from './server/db.ts';
 import type { DbStudentRow, DbUserRow } from './server/db.ts';
+import { externalizeImages, readStoredImage, storageEnabled, FILES_ROUTE_PREFIX } from './server/storage.ts';
+import { realtimeEnabled, realtimeUrl, sealTicketsVersion } from './server/realtime.ts';
 import {
   hashPassword,
   verifyPassword,
@@ -86,14 +91,14 @@ const ACCOUNT_ADMIN_ROLES: UserRole[] = ['Super Admin', 'Administrator'];
 const STAFF_ATTENDANCE_ROLES: UserRole[] = ['Super Admin', 'Administrator', 'Academic Manager', 'HR Manager'];
 const EXAM_CARD_ROLES: UserRole[] = ['Super Admin', 'Administrator', 'Academic Manager'];
 
-function getTeacherAssignedScope(teacherId: string | undefined) {
+async function getTeacherAssignedScope(teacherId: string | undefined) {
   const classIds = new Set<string>();
   const subjectIds = new Set<string>();
   if (!teacherId) return { classIds, subjectIds };
 
-  const classes = getKv<SchoolClass[]>('classes', []);
-  const subjects = getKv<Subject[]>('subjects', []);
-  const timetable = getKv<TimetableSlot[]>('timetable', []);
+  const classes = await getKv<SchoolClass[]>('classes', []);
+  const subjects = await getKv<Subject[]>('subjects', []);
+  const timetable = await getKv<TimetableSlot[]>('timetable', []);
 
   classes.forEach((c) => {
     if (c.classTeacherId === teacherId) classIds.add(c.id);
@@ -128,14 +133,14 @@ function extractBearerToken(req: Request): string | null {
   return header.slice(7).trim();
 }
 
-function recordUnauthorizedAccess(
+async function recordUnauthorizedAccess(
   req: AuthenticatedRequest,
   moduleName: string,
   resource: string,
   details: string
-): void {
+): Promise<void> {
   const user = req.authUser;
-  insertAuditLog({
+  await insertAuditLog({
     studentId: user?.linkedStudentId,
     username: user?.username || 'anonymous',
     user: user ? `${user.fullName} (${user.username})` : 'Unauthenticated',
@@ -149,7 +154,7 @@ function recordUnauthorizedAccess(
   });
 }
 
-function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   const token = extractBearerToken(req);
   if (!token) {
     res.status(401).json({ error: 'Authentication required (Token ma maqna).' });
@@ -162,7 +167,7 @@ function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunctio
     return;
   }
 
-  const userRow = db
+  const userRow = await db
     .prepare('SELECT * FROM user_accounts WHERE id = ?')
     .get(payload.userId) as unknown as DbUserRow | undefined;
 
@@ -189,7 +194,7 @@ function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunctio
   }
 
   if (userRow.role === 'Student' && userRow.linkedStudentId) {
-    const stuRow = db
+    const stuRow = await db
       .prepare('SELECT * FROM students WHERE id = ?')
       .get(userRow.linkedStudentId) as unknown as DbStudentRow | undefined;
 
@@ -211,14 +216,14 @@ function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunctio
 }
 
 function requireRoles(allowedRoles: UserRole[], moduleName: string) {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
     const user = req.authUser;
     if (!user) {
       res.status(401).json({ error: 'Authentication required.' });
       return;
     }
     if (!allowedRoles.includes(user.role)) {
-      recordUnauthorizedAccess(
+      await recordUnauthorizedAccess(
         req,
         moduleName,
         req.originalUrl,
@@ -233,12 +238,12 @@ function requireRoles(allowedRoles: UserRole[], moduleName: string) {
   };
 }
 
-function assertStudentOrAdminOwnership(
+async function assertStudentOrAdminOwnership(
   req: AuthenticatedRequest,
   res: Response,
   targetStudentId: string,
   moduleName: string
-): boolean {
+): Promise<boolean> {
   const user = req.authUser;
   if (!user) {
     res.status(401).json({ error: 'Authentication required.' });
@@ -246,7 +251,7 @@ function assertStudentOrAdminOwnership(
   }
   if (user.role === 'Student') {
     if (user.linkedStudentId !== targetStudentId) {
-      recordUnauthorizedAccess(
+      await recordUnauthorizedAccess(
         req,
         moduleName,
         `student:${targetStudentId}`,
@@ -262,7 +267,7 @@ function assertStudentOrAdminOwnership(
   if (user.role === 'Parent') {
     const allowedIds = user.linkedStudentIds || (user.linkedStudentId ? [user.linkedStudentId] : []);
     if (!allowedIds.includes(targetStudentId)) {
-      recordUnauthorizedAccess(
+      await recordUnauthorizedAccess(
         req,
         moduleName,
         `student:${targetStudentId}`,
@@ -279,13 +284,92 @@ function assertStudentOrAdminOwnership(
 }
 
 const app = express();
+export default app; // Vercel runs the exported app as one function (see scripts/build-vercel.mjs)
+
+// Schema setup and one-time fixes run once per server instance, before the first request.
+let databaseReady: Promise<void> | null = null;
+function ensureDatabase(): Promise<void> {
+  if (!databaseReady) {
+    databaseReady = initDatabase().catch((err) => {
+      databaseReady = null; // let the next request try again
+      throw err;
+    });
+  }
+  return databaseReady;
+}
+app.use((_req, _res, next) => {
+  ensureDatabase().then(() => next(), next);
+});
+
 app.use(express.json({ limit: '6mb' }));
+
+// Express 4 ignores promises returned by handlers, so a failed database call in an
+// async handler would leave the request hanging. Forward those errors to next().
+for (const method of ['get', 'post', 'put', 'patch', 'delete'] as const) {
+  const register = (app[method] as (...args: unknown[]) => unknown).bind(app);
+  (app as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => {
+    if (method === 'get' && args.length === 1) return register(...args); // app.get('setting')
+    const [route, ...handlers] = args;
+    return register(
+      route,
+      ...handlers.map((h) =>
+        typeof h === 'function' && h.length < 4
+          ? (req: Request, res: Response, next: NextFunction) => {
+              Promise.resolve((h as (...a: unknown[]) => unknown)(req, res, next)).catch(next);
+            }
+          : h
+      )
+    );
+  };
+}
+
+// Writes run one at a time, as they did with the synchronous SQLite driver. Most
+// collections are JSON documents updated read-modify-write; without this, two
+// concurrent saves could overwrite each other's changes.
+let writeQueueTail: Promise<void> = Promise.resolve();
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  if (req.path === '/realtime/tickets') return next(); // read-only: sealing touches no data
+  let release!: () => void;
+  const previous = writeQueueTail;
+  writeQueueTail = new Promise<void>((resolve) => (release = resolve));
+  void previous.then(() => {
+    let released = false;
+    const free = () => {
+      if (!released) {
+        released = true;
+        release();
+      }
+    };
+    res.once('finish', free);
+    res.once('close', free);
+    next();
+  });
+});
 
 // ============================================================
 // HEALTH CHECK
 // ============================================================
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', async (_req, res) => {
   res.json({ ok: true, service: 'machadka-qardho-sms' });
+});
+
+// ============================================================
+// STORED IMAGES (Neon Object Storage, bucket "uploads")
+// Public like the old inline photos were: <img> tags send no auth header.
+// Keys are SHA-256 content hashes, so they can't be guessed or enumerated.
+// ============================================================
+app.get('/api/files/*', async (req: Request, res: Response) => {
+  const key = String((req.params as Record<string, string>)[0] || '');
+  const file = storageEnabled ? await readStoredImage(key) : null;
+  if (!file) {
+    res.status(404).json({ error: 'Faylka lama helin.' });
+    return;
+  }
+  res.setHeader('Content-Type', file.contentType);
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(file.body);
 });
 
 // ============================================================
@@ -327,7 +411,7 @@ function registerLoginFailure(key: string) {
   return LOGIN_MAX_ATTEMPTS - count;
 }
 
-app.post('/api/auth/login', (req: Request, res: Response) => {
+app.post('/api/auth/login', async (req: Request, res: Response) => {
   const { identifier, password, expectedRole, schoolCode } = req.body || {};
   const cleanId = typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';
   const cleanPass = typeof password === 'string' ? password.trim() : '';
@@ -357,7 +441,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   const expectedSchoolCode = String(process.env.SCHOOL_CODE || '8144').trim();
   const cleanSchoolCode = typeof schoolCode === 'string' ? schoolCode.trim() : String(schoolCode ?? '').trim();
   if (cleanSchoolCode !== expectedSchoolCode) {
-    insertAuditLog({
+    await insertAuditLog({
       username: cleanId,
       user: cleanId,
       role: (expectedRole as UserRole) || 'Student',
@@ -376,7 +460,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   }
 
   // 1. Lookup direct user_accounts by username, email, or id
-  let userRow = db
+  let userRow = await db
     .prepare(
       `SELECT * FROM user_accounts
        WHERE lower(username) = ? OR lower(email) = ? OR lower(id) = ?
@@ -386,7 +470,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
 
   // 2. If not found and could be a student (by Student ID, Roll Number, or Full Name)
   if (!userRow && (!expectedRole || expectedRole === 'Student')) {
-    const stuRow = db
+    const stuRow = await db
       .prepare(
         `SELECT * FROM students
          WHERE lower(id) = ? OR lower(rollNumber) = ? OR lower(portalUsername) = ? OR lower(fullName) = ?
@@ -396,7 +480,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       .get(cleanId, cleanId, cleanId, cleanId) as unknown as DbStudentRow | undefined;
 
     if (stuRow) {
-      userRow = db
+      userRow = await db
         .prepare("SELECT * FROM user_accounts WHERE linkedStudentId = ? AND role = 'Student' LIMIT 1")
         .get(stuRow.id) as unknown as DbUserRow | undefined;
     }
@@ -406,12 +490,12 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   if (!userRow && (!expectedRole || expectedRole === 'Parent')) {
     const normInput = cleanId.replace(/[\s+-]/g, '');
     if (normInput.length >= 6) {
-      const allStudents = db.prepare('SELECT * FROM students WHERE isDeleted = 0').all() as unknown as DbStudentRow[];
+      const allStudents = await db.prepare('SELECT * FROM students WHERE isDeleted = 0').all() as unknown as DbStudentRow[];
       const matchedParStu = allStudents.find((s) =>
         s.guardianPhone.replace(/[\s+-]/g, '').toLowerCase().endsWith(normInput)
       );
       if (matchedParStu) {
-        userRow = db
+        userRow = await db
           .prepare('SELECT * FROM user_accounts WHERE id = ? LIMIT 1')
           .get(`USR-PAR-${matchedParStu.rollNumber}`) as unknown as DbUserRow | undefined;
       }
@@ -419,7 +503,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   }
 
   if (!userRow) {
-    insertAuditLog({
+    await insertAuditLog({
       username: cleanId,
       user: cleanId,
       role: (expectedRole as UserRole) || 'Student',
@@ -441,7 +525,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   }
 
   if (expectedRole && userRow.role !== expectedRole) {
-    insertAuditLog({
+    await insertAuditLog({
       studentId: userRow.linkedStudentId || undefined,
       username: userRow.username,
       user: `${userRow.fullName} (${userRow.username})`,
@@ -463,7 +547,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   // Check linked student active/deleted/withdrawn status BEFORE password success grants access
   let linkedStudentRow: DbStudentRow | undefined;
   if (userRow.linkedStudentId) {
-    linkedStudentRow = db
+    linkedStudentRow = await db
       .prepare('SELECT * FROM students WHERE id = ?')
       .get(userRow.linkedStudentId) as unknown as DbStudentRow | undefined;
   }
@@ -472,7 +556,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     userRow.status === 'Deleted' ||
     (userRow.role === 'Student' && (!linkedStudentRow || linkedStudentRow.isDeleted === 1 || linkedStudentRow.status === 'Deleted'))
   ) {
-    insertAuditLog({
+    await insertAuditLog({
       studentId: userRow.linkedStudentId || undefined,
       username: userRow.username,
       user: `${userRow.fullName} (${userRow.username})`,
@@ -497,7 +581,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       linkedStudentRow &&
       (linkedStudentRow.status === 'Withdrawn' || linkedStudentRow.status === 'Dropped'))
   ) {
-    insertAuditLog({
+    await insertAuditLog({
       studentId: userRow.linkedStudentId || undefined,
       username: userRow.username,
       user: `${userRow.fullName} (${userRow.username})`,
@@ -522,7 +606,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     (userRow.role === 'Student' && linkedStudentRow?.status === 'Suspended')
   ) {
     const label = userRow.status === 'Deactivated' ? 'la damiyay (Deactivated)' : 'la hakiyay (Suspended)';
-    insertAuditLog({
+    await insertAuditLog({
       studentId: userRow.linkedStudentId || undefined,
       username: userRow.username,
       user: `${userRow.fullName} (${userRow.username})`,
@@ -542,7 +626,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   }
 
   if (!verifyPassword(cleanPass, userRow.passwordHash)) {
-    insertAuditLog({
+    await insertAuditLog({
       studentId: userRow.linkedStudentId || undefined,
       username: userRow.username,
       user: `${userRow.fullName} (${userRow.username})`,
@@ -568,23 +652,23 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
 
   // Password-ka daciifka ah (tusaale "admin") -> waa in la beddelaa marka uu galo
   if (passwordPolicyError(cleanPass, userRow.username)) {
-    db.prepare('UPDATE user_accounts SET mustChangePassword = 1 WHERE id = ?').run(userRow.id);
+    await db.prepare('UPDATE user_accounts SET mustChangePassword = 1 WHERE id = ?').run(userRow.id);
   }
 
   const loginTime = new Date().toISOString().replace('T', ' ').substring(0, 19);
   if (!isBcryptHash(userRow.passwordHash)) {
-    db.prepare('UPDATE user_accounts SET passwordHash = ?, lastLoginAt = ?, updatedAt = datetime(\'now\') WHERE id = ?').run(
+    await db.prepare('UPDATE user_accounts SET passwordHash = ?, lastLoginAt = ?, updatedAt = datetime(\'now\') WHERE id = ?').run(
       hashPassword(cleanPass),
       loginTime,
       userRow.id
     );
   } else {
-    db.prepare('UPDATE user_accounts SET lastLoginAt = ?, updatedAt = datetime(\'now\') WHERE id = ?').run(
+    await db.prepare('UPDATE user_accounts SET lastLoginAt = ?, updatedAt = datetime(\'now\') WHERE id = ?').run(
       loginTime,
       userRow.id
     );
   }
-  const refreshedRow = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(userRow.id) as unknown as DbUserRow;
+  const refreshedRow = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(userRow.id) as unknown as DbUserRow;
   const sanitizedUser = sanitizeUser(refreshedRow);
   const token = signAuthToken({
     userId: refreshedRow.id,
@@ -594,7 +678,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     tokenVersion: typeof refreshedRow.tokenVersion === 'number' ? refreshedRow.tokenVersion : 1,
   });
 
-  insertAuditLog({
+  await insertAuditLog({
     studentId: refreshedRow.linkedStudentId || undefined,
     username: refreshedRow.username,
     user: `${refreshedRow.fullName} (${refreshedRow.username})`,
@@ -617,12 +701,12 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   });
 });
 
-app.post('/api/auth/logout', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/auth/logout', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.authUser!;
   if (req.authToken) {
     revokeAuthToken(req.authToken);
   }
-  insertAuditLog({
+  await insertAuditLog({
     studentId: user.linkedStudentId,
     username: user.username,
     user: `${user.fullName} (${user.username})`,
@@ -637,11 +721,11 @@ app.post('/api/auth/logout', requireAuth, (req: AuthenticatedRequest, res: Respo
   res.json({ ok: true });
 });
 
-app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.authUser!;
   let student = undefined;
   if (user.linkedStudentId) {
-    const stuRow = db
+    const stuRow = await db
       .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
       .get(user.linkedStudentId) as unknown as DbStudentRow | undefined;
     if (stuRow) {
@@ -655,12 +739,13 @@ app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) 
 // SELF-SERVICE: qof kasta wuxuu beddeli karaa SAWIRKIISA oo keliya
 // (ardayga iyo macallinka ma beddeli karaan xog kale)
 // ============================================================
-app.put('/api/me/photo', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.put('/api/me/photo', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.authUser!;
-  const photoUrl = typeof req.body?.photoUrl === 'string' ? req.body.photoUrl.trim() : '';
+  let photoUrl = typeof req.body?.photoUrl === 'string' ? req.body.photoUrl.trim() : '';
   const isDataImage = /^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(photoUrl);
   const isHttps = /^https:\/\/[^\s"'<>]+$/i.test(photoUrl);
-  if (!photoUrl || (!isDataImage && !isHttps)) {
+  const isStoredFile = photoUrl.startsWith(FILES_ROUTE_PREFIX) && !/[\s"'<>]/.test(photoUrl);
+  if (!photoUrl || (!isDataImage && !isHttps && !isStoredFile)) {
     res.status(400).json({ error: 'Sawirku ma saxna. Fadlan dooro sawir (JPG, PNG, WebP).' });
     return;
   }
@@ -669,20 +754,22 @@ app.put('/api/me/photo', requireAuth, (req: AuthenticatedRequest, res: Response)
     return;
   }
 
-  db.prepare("UPDATE user_accounts SET photoUrl = ?, updatedAt = datetime('now') WHERE id = ?").run(photoUrl, user.id);
+  // The image itself goes to Object Storage; the database keeps its short URL.
+  photoUrl = await externalizeImages(photoUrl);
+  await db.prepare("UPDATE user_accounts SET photoUrl = ?, updatedAt = datetime('now') WHERE id = ?").run(photoUrl, user.id);
 
   if (user.role === 'Student' && user.linkedStudentId) {
-    db.prepare("UPDATE students SET photoUrl = ?, updatedAt = datetime('now') WHERE id = ?").run(photoUrl, user.linkedStudentId);
+    await db.prepare("UPDATE students SET photoUrl = ?, updatedAt = datetime('now') WHERE id = ?").run(photoUrl, user.linkedStudentId);
   }
   if (user.role === 'Teacher' && user.linkedTeacherId) {
-    const teachers = getKv<Teacher[]>('teachers', []);
-    setKv(
+    const teachers = await getKv<Teacher[]>('teachers', []);
+    await setKv(
       'teachers',
       teachers.map((t) => (t.id === user.linkedTeacherId ? { ...t, photoUrl } : t))
     );
   }
 
-  insertAuditLog({
+  await insertAuditLog({
     studentId: user.linkedStudentId || undefined,
     username: user.username,
     user: `${user.fullName} (${user.username})`,
@@ -701,27 +788,50 @@ app.put('/api/me/photo', requireAuth, (req: AuthenticatedRequest, res: Response)
 // ============================================================
 // ROLE-SCOPED BOOTSTRAP
 // ============================================================
-app.get('/api/bootstrap', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.authUser!;
-  const settings = getKv<SchoolSettings>('settings', {} as SchoolSettings);
-  const classes = getKv<SchoolClass[]>('classes', []);
-  const subjects = getKv<Subject[]>('subjects', []);
-  const teachers = getKv<Teacher[]>('teachers', []);
-  const attendance = getKv<AttendanceRecord[]>('attendance', []);
-  const exams = getKv<Examination[]>('exams', []);
-  const marks = getKv<ExamMark[]>('marks', []);
-  const feeStructures = getKv<FeeStructure[]>('feeStructures', []);
-  const invoices = getKv<StudentInvoice[]>('invoices', []);
-  const payments = getKv<FeePayment[]>('payments', []);
-  const incomes = getKv<IncomeRecord[]>('incomes', []);
-  const expenses = getKv<ExpenseVoucher[]>('expenses', []);
-  const staff = getKv<StaffMember[]>('staff', []);
-  const leaveRequests = getKv<StaffLeaveRequest[]>('leaveRequests', []);
-  const payroll = getKv<PayrollRecord[]>('payroll', []);
-  const timetable = getKv<TimetableSlot[]>('timetable', []);
-  const announcements = getKv<Announcement[]>('announcements', []);
-  const tickets = getKv<SupportTicket[]>('tickets', []);
-  const rbacPolicies = getKv<RbacPermissionPolicy[]>('rbacPolicies', DEFAULT_RBAC_POLICIES);
+  // Independent reads: run them together instead of one round trip after another.
+  const [
+    settings,
+    classes,
+    subjects,
+    teachers,
+    attendance,
+    exams,
+    marks,
+    feeStructures,
+    invoices,
+    payments,
+    incomes,
+    expenses,
+    staff,
+    leaveRequests,
+    payroll,
+    timetable,
+    announcements,
+    tickets,
+    rbacPolicies,
+  ] = await Promise.all([
+    getKv<SchoolSettings>('settings', {} as SchoolSettings),
+    getKv<SchoolClass[]>('classes', []),
+    getKv<Subject[]>('subjects', []),
+    getKv<Teacher[]>('teachers', []),
+    getKv<AttendanceRecord[]>('attendance', []),
+    getKv<Examination[]>('exams', []),
+    getKv<ExamMark[]>('marks', []),
+    getKv<FeeStructure[]>('feeStructures', []),
+    getKv<StudentInvoice[]>('invoices', []),
+    getKv<FeePayment[]>('payments', []),
+    getKv<IncomeRecord[]>('incomes', []),
+    getKv<ExpenseVoucher[]>('expenses', []),
+    getKv<StaffMember[]>('staff', []),
+    getKv<StaffLeaveRequest[]>('leaveRequests', []),
+    getKv<PayrollRecord[]>('payroll', []),
+    getKv<TimetableSlot[]>('timetable', []),
+    getKv<Announcement[]>('announcements', []),
+    getKv<SupportTicket[]>('tickets', []),
+    getKv<RbacPermissionPolicy[]>('rbacPolicies', DEFAULT_RBAC_POLICIES),
+  ]);
 
   if (user.role === 'Student' || user.role === 'Parent') {
     const scopedIds =
@@ -736,7 +846,7 @@ app.get('/api/bootstrap', requireAuth, (req: AuthenticatedRequest, res: Response
         : [];
 
     const studentRows = scopedIds.length
-      ? (db
+      ? (await db
           .prepare(
             `SELECT * FROM students WHERE isDeleted = 0 AND id IN (${scopedIds.map(() => '?').join(',')})`
           )
@@ -744,7 +854,7 @@ app.get('/api/bootstrap', requireAuth, (req: AuthenticatedRequest, res: Response
       : [];
 
     const userLookupRows = scopedIds.length
-      ? (db
+      ? (await db
           .prepare(
             `SELECT linkedStudentId, mustChangePassword FROM user_accounts WHERE linkedStudentId IN (${scopedIds.map(() => '?').join(',')})`
           )
@@ -801,10 +911,10 @@ app.get('/api/bootstrap', requireAuth, (req: AuthenticatedRequest, res: Response
     return;
   }
 
-  const activeStudentsRows = db
+  const activeStudentsRows = await db
     .prepare('SELECT * FROM students WHERE isDeleted = 0 ORDER BY id DESC')
     .all() as unknown as DbStudentRow[];
-  const studentFlags = db
+  const studentFlags = await db
     .prepare("SELECT linkedStudentId, mustChangePassword FROM user_accounts WHERE role = 'Student'")
     .all() as unknown as { linkedStudentId: string | null; mustChangePassword: number }[];
   const flagMap = new Map(studentFlags.map((f) => [f.linkedStudentId || '', Boolean(f.mustChangePassword)]));
@@ -812,7 +922,7 @@ app.get('/api/bootstrap', requireAuth, (req: AuthenticatedRequest, res: Response
 
   // Role-isolated Teacher bootstrap (never leaks finance, staff, invoices, expenses, or unrelated classes)
   if (user.role === 'Teacher') {
-    const { classIds: assignedClassIds, subjectIds: assignedSubjectIds } = getTeacherAssignedScope(user.linkedTeacherId);
+    const { classIds: assignedClassIds, subjectIds: assignedSubjectIds } = await getTeacherAssignedScope(user.linkedTeacherId);
     const scopedClasses = assignedClassIds.size > 0 ? classes.filter((c) => assignedClassIds.has(c.id)) : [];
     const scopedStudents = allStudents
       .filter((s) => assignedClassIds.has(s.classId))
@@ -913,28 +1023,28 @@ app.get('/api/bootstrap', requireAuth, (req: AuthenticatedRequest, res: Response
   const canViewStudents = isAcademicRole || isFinanceRole || isFeesRole;
 
   const userRows = ACCOUNT_ADMIN_ROLES.includes(user.role)
-    ? (db.prepare("SELECT * FROM user_accounts WHERE status != 'Deleted' ORDER BY id ASC").all() as unknown as DbUserRow[])
+    ? (await db.prepare("SELECT * FROM user_accounts WHERE status != 'Deleted' ORDER BY id ASC").all() as unknown as DbUserRow[])
     : [];
   const userAccounts = userRows.map(sanitizeUser);
   const auditLogs = ACCOUNT_ADMIN_ROLES.includes(user.role)
-    ? (db.prepare('SELECT * FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT 500').all() as unknown as AuditLog[])
+    ? (await db.prepare('SELECT * FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT 500').all() as unknown as AuditLog[])
     : isAcademicRole
-    ? (db
+    ? (await db
         .prepare("SELECT * FROM audit_logs WHERE module != 'Accounts & RBAC' ORDER BY timestamp DESC, id DESC LIMIT 250")
         .all() as unknown as AuditLog[])
     : [];
 
   const staffAttendance = STAFF_ATTENDANCE_ROLES.includes(user.role)
-    ? (db.prepare('SELECT * FROM staff_attendance ORDER BY date DESC, personName ASC').all() as unknown as StaffAttendanceRecord[])
+    ? (await db.prepare('SELECT * FROM staff_attendance ORDER BY date DESC, personName ASC').all() as unknown as StaffAttendanceRecord[])
     : [];
 
   const examCardBatches = EXAM_CARD_ROLES.includes(user.role)
-    ? (db.prepare('SELECT * FROM exam_card_batches WHERE isDeleted = 0 ORDER BY createdAt DESC').all() as unknown as ExamCardBatch[])
+    ? (await db.prepare('SELECT * FROM exam_card_batches WHERE isDeleted = 0 ORDER BY createdAt DESC').all() as unknown as ExamCardBatch[])
     : [];
   const examCards = EXAM_CARD_ROLES.includes(user.role)
-    ? (db
+    ? ((await db
         .prepare('SELECT * FROM exam_cards WHERE isDeleted = 0 ORDER BY className ASC, rollNumber ASC')
-        .all()
+        .all())
         .map((r: any) => ({ ...r, isDeleted: Boolean(r.isDeleted) })) as ExamCard[])
     : [];
 
@@ -979,18 +1089,18 @@ app.get('/api/bootstrap', requireAuth, (req: AuthenticatedRequest, res: Response
 // ============================================================
 // STUDENT MANAGEMENT ENDPOINTS (STRICT BACKEND RBAC)
 // ============================================================
-app.get('/api/students', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/students', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.authUser!;
 
   if (user.role === 'HR Manager') {
-    recordUnauthorizedAccess(req, 'Students', '/api/students', `HR Manager ${user.username} tried listing students.`);
+    await recordUnauthorizedAccess(req, 'Students', '/api/students', `HR Manager ${user.username} tried listing students.`);
     res.status(403).json({ error: 'Forbidden: HR Manager ma laha oggolaanshaha diiwaanka ardayda.' });
     return;
   }
 
   if (user.role === 'Student') {
     if (req.query.all === 'true') {
-      recordUnauthorizedAccess(
+      await recordUnauthorizedAccess(
         req,
         'Students',
         '/api/students?all=true',
@@ -1000,7 +1110,7 @@ app.get('/api/students', requireAuth, (req: AuthenticatedRequest, res: Response)
       return;
     }
     const ownRow = user.linkedStudentId
-      ? (db
+      ? (await db
           .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
           .get(user.linkedStudentId) as unknown as DbStudentRow | undefined)
       : undefined;
@@ -1014,19 +1124,19 @@ app.get('/api/students', requireAuth, (req: AuthenticatedRequest, res: Response)
       res.json([]);
       return;
     }
-    const rows = db
+    const rows = await db
       .prepare(`SELECT * FROM students WHERE isDeleted = 0 AND id IN (${ids.map(() => '?').join(',')})`)
       .all(...ids) as unknown as DbStudentRow[];
     res.json(rows.map((r) => sanitizeStudent(r)));
     return;
   }
 
-  let rows = db
+  let rows = await db
     .prepare('SELECT * FROM students WHERE isDeleted = 0 ORDER BY id DESC')
     .all() as unknown as DbStudentRow[];
 
   if (user.role === 'Teacher') {
-    const { classIds } = getTeacherAssignedScope(user.linkedTeacherId);
+    const { classIds } = await getTeacherAssignedScope(user.linkedTeacherId);
     rows = rows.filter((r) => classIds.has(r.classId));
   }
 
@@ -1050,7 +1160,7 @@ app.get('/api/students', requireAuth, (req: AuthenticatedRequest, res: Response)
     );
   }
 
-  const studentFlags = db
+  const studentFlags = await db
     .prepare("SELECT linkedStudentId, mustChangePassword FROM user_accounts WHERE role = 'Student'")
     .all() as unknown as { linkedStudentId: string | null; mustChangePassword: number }[];
   const flagMap = new Map(studentFlags.map((f) => [f.linkedStudentId || '', Boolean(f.mustChangePassword)]));
@@ -1069,16 +1179,16 @@ app.get('/api/students', requireAuth, (req: AuthenticatedRequest, res: Response)
   );
 });
 
-app.get('/api/students/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/students/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   const user = req.authUser!;
   if (user.role === 'HR Manager') {
     res.status(403).json({ error: 'Forbidden' });
     return;
   }
-  if (!assertStudentOrAdminOwnership(req, res, id, 'Students')) return;
+  if (!await assertStudentOrAdminOwnership(req, res, id, 'Students')) return;
 
-  const row = db
+  const row = await db
     .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
     .get(id) as unknown as DbStudentRow | undefined;
 
@@ -1088,15 +1198,15 @@ app.get('/api/students/:id', requireAuth, (req: AuthenticatedRequest, res: Respo
   }
 
   if (user.role === 'Teacher') {
-    const { classIds } = getTeacherAssignedScope(user.linkedTeacherId);
+    const { classIds } = await getTeacherAssignedScope(user.linkedTeacherId);
     if (!classIds.has(row.classId)) {
-      recordUnauthorizedAccess(req, 'Students', `student:${id}`, `Teacher ${user.username} tried viewing unassigned student ${id}.`);
+      await recordUnauthorizedAccess(req, 'Students', `student:${id}`, `Teacher ${user.username} tried viewing unassigned student ${id}.`);
       res.status(403).json({ error: 'Forbidden: Macallinku wuxuu eegi karaa ardayda fasalladiisa oo kaliya.' });
       return;
     }
   }
 
-  const acc = db
+  const acc = await db
     .prepare('SELECT mustChangePassword FROM user_accounts WHERE linkedStudentId = ?')
     .get(id) as { mustChangePassword: number } | undefined;
 
@@ -1116,17 +1226,17 @@ app.post(
   '/api/students',
   requireAuth,
   requireRoles(['Super Admin', 'Administrator', 'Academic Manager', 'Receptionist'], 'Students'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     if (!body.fullName || !body.guardianPhone) {
       res.status(400).json({ error: 'Magaca buuxa iyo taleefanka waalidka waa qasab.' });
       return;
     }
 
-    const { student } = createStudentWithAccount(body);
+    const { student } = await createStudentWithAccount(body);
     const actor = req.authUser!;
 
-    insertAuditLog({
+    await insertAuditLog({
       studentId: student.id,
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
@@ -1147,17 +1257,22 @@ app.post(
   '/api/students/batch',
   requireAuth,
   requireRoles(['Super Admin', 'Administrator', 'Academic Manager', 'Receptionist'], 'Students'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const items = Array.isArray(req.body?.students) ? req.body.students : [];
     if (items.length === 0) {
       res.status(400).json({ error: 'Ma jiraan arday la soo gelinayo.' });
       return;
     }
 
-    const created = items.map((item: any) => createStudentWithAccount(item).student);
+    // One at a time (each new ID depends on the previous one), all-or-nothing.
+    const created = await db.transaction(async () => {
+      const list = [];
+      for (const item of items) list.push((await createStudentWithAccount(item)).student);
+      return list;
+    });
     const actor = req.authUser!;
 
-    insertAuditLog({
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -1173,9 +1288,9 @@ app.post(
   }
 );
 
-const handleUpdateStudent = (req: AuthenticatedRequest, res: Response) => {
+const handleUpdateStudent = async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
-  const existing = db
+  const existing = await db
     .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
     .get(id) as unknown as DbStudentRow | undefined;
 
@@ -1185,6 +1300,7 @@ const handleUpdateStudent = (req: AuthenticatedRequest, res: Response) => {
   }
 
   const updates = req.body || {};
+  if (updates.photoUrl) updates.photoUrl = await externalizeImages(updates.photoUrl);
   const nextFullName = typeof updates.fullName === 'string' && updates.fullName.trim() ? updates.fullName.trim() : existing.fullName;
   const nextAdmissionDate = updates.admissionDate || existing.admissionDate;
   const nextIssueDate = updates.idCardIssueDate || existing.idCardIssueDate || nextAdmissionDate;
@@ -1197,7 +1313,7 @@ const handleUpdateStudent = (req: AuthenticatedRequest, res: Response) => {
   let nextStatus = updates.status || existing.status;
   if (nextStatus === 'Dropped') nextStatus = 'Withdrawn';
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE students SET
       rollNumber = ?,
       fullName = ?,
@@ -1255,13 +1371,13 @@ const handleUpdateStudent = (req: AuthenticatedRequest, res: Response) => {
       ? 'Suspended'
       : 'Active';
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE user_accounts SET fullName = ?, photoUrl = ?, status = ?, updatedAt = datetime('now')
     WHERE linkedStudentId = ?
   `).run(nextFullName, updates.photoUrl ?? existing.photoUrl, accountStatus, id);
 
   const actor = req.authUser!;
-  insertAuditLog({
+  await insertAuditLog({
     studentId: id,
     username: actor.username,
     user: `${actor.fullName} (${actor.username})`,
@@ -1274,7 +1390,7 @@ const handleUpdateStudent = (req: AuthenticatedRequest, res: Response) => {
     ipAddress: getClientIp(req),
   });
 
-  const updatedRow = db.prepare('SELECT * FROM students WHERE id = ?').get(id) as unknown as DbStudentRow;
+  const updatedRow = await db.prepare('SELECT * FROM students WHERE id = ?').get(id) as unknown as DbStudentRow;
   res.json(sanitizeStudent(updatedRow));
 };
 
@@ -1296,10 +1412,10 @@ app.delete(
   '/api/students/:id',
   requireAuth,
   requireRoles(ADMIN_ROLES, 'Students'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     const actor = req.authUser!;
-    const existing = db
+    const existing = await db
       .prepare('SELECT * FROM students WHERE id = ?')
       .get(id) as unknown as DbStudentRow | undefined;
 
@@ -1311,7 +1427,7 @@ app.delete(
     const permanent = req.query.permanent === 'true';
     if (permanent) {
       if (!ACCOUNT_ADMIN_ROLES.includes(actor.role)) {
-        recordUnauthorizedAccess(
+        await recordUnauthorizedAccess(
           req,
           'Students',
           `student:${id}?permanent=true`,
@@ -1320,9 +1436,9 @@ app.delete(
         res.status(403).json({ error: 'Forbidden: Super Admin/Administrator oo kaliya ayaa samayn kara permanent delete.' });
         return;
       }
-      const marks = getKv<ExamMark[]>('marks', []);
-      const invoices = getKv<StudentInvoice[]>('invoices', []);
-      const payments = getKv<FeePayment[]>('payments', []);
+      const marks = await getKv<ExamMark[]>('marks', []);
+      const invoices = await getKv<StudentInvoice[]>('invoices', []);
+      const payments = await getKv<FeePayment[]>('payments', []);
       const hasHistory =
         marks.some((m) => m.studentId === id) ||
         invoices.some((i) => i.studentId === id) ||
@@ -1335,24 +1451,24 @@ app.delete(
         return;
       }
 
-      db.prepare('DELETE FROM user_accounts WHERE linkedStudentId = ?').run(id);
-      db.prepare('DELETE FROM students WHERE id = ?').run(id);
+      await db.prepare('DELETE FROM user_accounts WHERE linkedStudentId = ?').run(id);
+      await db.prepare('DELETE FROM students WHERE id = ?').run(id);
     } else {
       const deletedAt = new Date().toISOString();
-      db.prepare(`
+      await db.prepare(`
         UPDATE students
         SET isDeleted = 1, status = 'Deleted', deletedAt = ?, deletedBy = ?, updatedAt = datetime('now')
         WHERE id = ?
       `).run(deletedAt, actor.username, id);
 
-      db.prepare(`
+      await db.prepare(`
         UPDATE user_accounts
         SET status = 'Deleted', updatedAt = datetime('now')
         WHERE linkedStudentId = ?
       `).run(id);
     }
 
-    insertAuditLog({
+    await insertAuditLog({
       studentId: id,
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
@@ -1370,12 +1486,12 @@ app.delete(
 );
 
 // DROP / WITHDRAW Student (Separate operation from DELETE - preserves history, sets Withdrawn)
-const handleDropStudent = (req: AuthenticatedRequest, res: Response) => {
+const handleDropStudent = async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   const actor = req.authUser!;
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
 
-  const existing = db
+  const existing = await db
     .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
     .get(id) as unknown as DbStudentRow | undefined;
 
@@ -1388,19 +1504,19 @@ const handleDropStudent = (req: AuthenticatedRequest, res: Response) => {
     ? `${existing.notes ? existing.notes + ' | ' : ''}Withdrawn: ${reason}`
     : existing.notes;
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE students
     SET status = 'Withdrawn', notes = ?, updatedAt = datetime('now')
     WHERE id = ?
   `).run(nextNotes, id);
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE user_accounts
     SET status = 'Withdrawn', updatedAt = datetime('now')
     WHERE linkedStudentId = ?
   `).run(id);
 
-  insertAuditLog({
+  await insertAuditLog({
     studentId: id,
     username: actor.username,
     user: `${actor.fullName} (${actor.username})`,
@@ -1413,7 +1529,7 @@ const handleDropStudent = (req: AuthenticatedRequest, res: Response) => {
     ipAddress: getClientIp(req),
   });
 
-  const updated = db.prepare('SELECT * FROM students WHERE id = ?').get(id) as unknown as DbStudentRow;
+  const updated = await db.prepare('SELECT * FROM students WHERE id = ?').get(id) as unknown as DbStudentRow;
   res.json(sanitizeStudent(updated));
 };
 
@@ -1424,10 +1540,10 @@ app.post(
   '/api/students/:id/restore',
   requireAuth,
   requireRoles(ADMIN_ROLES, 'Students'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     const actor = req.authUser!;
-    const existing = db
+    const existing = await db
       .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
       .get(id) as unknown as DbStudentRow | undefined;
 
@@ -1436,10 +1552,10 @@ app.post(
       return;
     }
 
-    db.prepare(`UPDATE students SET status = 'Active', updatedAt = datetime('now') WHERE id = ?`).run(id);
-    db.prepare(`UPDATE user_accounts SET status = 'Active', updatedAt = datetime('now') WHERE linkedStudentId = ?`).run(id);
+    await db.prepare(`UPDATE students SET status = 'Active', updatedAt = datetime('now') WHERE id = ?`).run(id);
+    await db.prepare(`UPDATE user_accounts SET status = 'Active', updatedAt = datetime('now') WHERE linkedStudentId = ?`).run(id);
 
-    insertAuditLog({
+    await insertAuditLog({
       studentId: id,
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
@@ -1452,13 +1568,13 @@ app.post(
       ipAddress: getClientIp(req),
     });
 
-    const updated = db.prepare('SELECT * FROM students WHERE id = ?').get(id) as unknown as DbStudentRow;
+    const updated = await db.prepare('SELECT * FROM students WHERE id = ?').get(id) as unknown as DbStudentRow;
     res.json(sanitizeStudent(updated));
   }
 );
 
 // ADMIN PASSWORD RESET FOR STUDENT
-const handleAdminResetPassword = (req: AuthenticatedRequest, res: Response) => {
+const handleAdminResetPassword = async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   const actor = req.authUser!;
   const tempPassword =
@@ -1466,7 +1582,7 @@ const handleAdminResetPassword = (req: AuthenticatedRequest, res: Response) => {
       ? req.body.newPassword.trim()
       : 'machad@123';
 
-  const stuRow = db
+  const stuRow = await db
     .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
     .get(id) as unknown as DbStudentRow | undefined;
 
@@ -1475,13 +1591,13 @@ const handleAdminResetPassword = (req: AuthenticatedRequest, res: Response) => {
     return;
   }
 
-  let accRow = db
+  let accRow = await db
     .prepare('SELECT * FROM user_accounts WHERE linkedStudentId = ?')
     .get(id) as unknown as DbUserRow | undefined;
 
   if (!accRow) {
     const uniqueUsername = stuRow.portalUsername || generateMachadStudentUsername(stuRow.id);
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO user_accounts (
         id, username, email, passwordHash, fullName, role, photoUrl,
         linkedStudentId, mustChangePassword, status
@@ -1496,14 +1612,14 @@ const handleAdminResetPassword = (req: AuthenticatedRequest, res: Response) => {
       stuRow.id
     );
   } else {
-    db.prepare(`
+    await db.prepare(`
       UPDATE user_accounts
       SET passwordHash = ?, mustChangePassword = 1, updatedAt = datetime('now')
       WHERE id = ?
     `).run(hashPassword(tempPassword), accRow.id);
   }
 
-  insertAuditLog({
+  await insertAuditLog({
     studentId: id,
     username: actor.username,
     user: `${actor.fullName} (${actor.username})`,
@@ -1536,7 +1652,7 @@ app.post(
 );
 
 // PASSWORD CHANGE (Own account for any authenticated user OR Student password reset by Admin)
-const handleChangePassword = (req: AuthenticatedRequest, res: Response) => {
+const handleChangePassword = async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   const requestedStudentId = req.params.id || req.body?.targetStudentId;
   const { currentPassword, newPassword } = req.body || {};
@@ -1545,7 +1661,7 @@ const handleChangePassword = (req: AuthenticatedRequest, res: Response) => {
 
   if (requestedStudentId) {
     if (actor.role === 'Student' && actor.linkedStudentId !== requestedStudentId) {
-      recordUnauthorizedAccess(
+      await recordUnauthorizedAccess(
         req,
         'Student Portal',
         `student:${requestedStudentId}/change-password`,
@@ -1559,7 +1675,7 @@ const handleChangePassword = (req: AuthenticatedRequest, res: Response) => {
     }
 
     if (actor.role !== 'Student' && !ADMIN_ROLES.includes(actor.role)) {
-      recordUnauthorizedAccess(
+      await recordUnauthorizedAccess(
         req,
         'Student Portal',
         `student:${requestedStudentId}/change-password`,
@@ -1569,7 +1685,7 @@ const handleChangePassword = (req: AuthenticatedRequest, res: Response) => {
       return;
     }
 
-    const accRow = db
+    const accRow = await db
       .prepare('SELECT * FROM user_accounts WHERE linkedStudentId = ?')
       .get(requestedStudentId) as unknown as DbUserRow | undefined;
 
@@ -1599,13 +1715,13 @@ const handleChangePassword = (req: AuthenticatedRequest, res: Response) => {
     }
 
     const nextTokenVersion = (accRow.tokenVersion || 1) + 1;
-    db.prepare(`
+    await db.prepare(`
       UPDATE user_accounts
       SET passwordHash = ?, mustChangePassword = 0, tokenVersion = ?, updatedAt = datetime('now')
       WHERE id = ?
     `).run(hashPassword(cleanNew), nextTokenVersion, accRow.id);
 
-    insertAuditLog({
+    await insertAuditLog({
       studentId: requestedStudentId,
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
@@ -1618,7 +1734,7 @@ const handleChangePassword = (req: AuthenticatedRequest, res: Response) => {
       ipAddress: getClientIp(req),
     });
 
-    const updatedUserRow = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(accRow.id) as unknown as DbUserRow;
+    const updatedUserRow = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(accRow.id) as unknown as DbUserRow;
     const newToken =
       actor.id === updatedUserRow.id
         ? signAuthToken({
@@ -1639,7 +1755,7 @@ const handleChangePassword = (req: AuthenticatedRequest, res: Response) => {
   }
 
   // Self password change for ANY authenticated user (Admin, Teacher, Institute, Parent, Student)
-  const ownRow = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(actor.id) as unknown as DbUserRow | undefined;
+  const ownRow = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(actor.id) as unknown as DbUserRow | undefined;
   if (!ownRow) {
     res.status(404).json({ success: false, message: 'Akoonkaaga lama helin.' });
     return;
@@ -1665,13 +1781,13 @@ const handleChangePassword = (req: AuthenticatedRequest, res: Response) => {
   }
 
   const nextTokenVersion = (ownRow.tokenVersion || 1) + 1;
-  db.prepare(`
+  await db.prepare(`
     UPDATE user_accounts
     SET passwordHash = ?, mustChangePassword = 0, tokenVersion = ?, updatedAt = datetime('now')
     WHERE id = ?
   `).run(hashPassword(cleanNew), nextTokenVersion, ownRow.id);
 
-  insertAuditLog({
+  await insertAuditLog({
     studentId: ownRow.linkedStudentId || undefined,
     username: actor.username,
     user: `${actor.fullName} (${actor.username})`,
@@ -1684,7 +1800,7 @@ const handleChangePassword = (req: AuthenticatedRequest, res: Response) => {
     ipAddress: getClientIp(req),
   });
 
-  const refreshed = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(ownRow.id) as unknown as DbUserRow;
+  const refreshed = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(ownRow.id) as unknown as DbUserRow;
   const freshToken = signAuthToken({
     userId: refreshed.id,
     username: refreshed.username,
@@ -1706,11 +1822,11 @@ app.post('/api/auth/change-password', requireAuth, handleChangePassword);
 // ============================================================
 // STUDENT PORTAL READ-ONLY ENDPOINTS & ACTIVITY AUDIT LOGGING
 // ============================================================
-app.get('/api/student-portal/:id/id-card', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/student-portal/:id/id-card', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
-  if (!assertStudentOrAdminOwnership(req, res, id, 'Student Portal')) return;
+  if (!await assertStudentOrAdminOwnership(req, res, id, 'Student Portal')) return;
 
-  const stuRow = db
+  const stuRow = await db
     .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
     .get(id) as unknown as DbStudentRow | undefined;
   if (!stuRow) {
@@ -1719,12 +1835,12 @@ app.get('/api/student-portal/:id/id-card', requireAuth, (req: AuthenticatedReque
   }
 
   const actor = req.authUser!;
-  const classes = getKv<SchoolClass[]>('classes', []);
+  const classes = await getKv<SchoolClass[]>('classes', []);
   const cls = classes.find((c) => c.id === stuRow.classId);
   const experience = calculateStudentExperience(stuRow.admissionDate);
 
   if (actor.role === 'Student' || actor.role === 'Parent') {
-    insertAuditLog({
+    await insertAuditLog({
       studentId: id,
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
@@ -1745,11 +1861,11 @@ app.get('/api/student-portal/:id/id-card', requireAuth, (req: AuthenticatedReque
   });
 });
 
-app.get('/api/student-portal/:id/:section', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/student-portal/:id/:section', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { id, section } = req.params;
-  if (!assertStudentOrAdminOwnership(req, res, id, 'Student Portal')) return;
+  if (!await assertStudentOrAdminOwnership(req, res, id, 'Student Portal')) return;
 
-  const stuRow = db
+  const stuRow = await db
     .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
     .get(id) as unknown as DbStudentRow | undefined;
   if (!stuRow) {
@@ -1769,7 +1885,7 @@ app.get('/api/student-portal/:id/:section', requireAuth, (req: AuthenticatedRequ
 
   const logAction = actionMap[section] || 'VIEW';
   if (actor.role === 'Student' || actor.role === 'Parent') {
-    insertAuditLog({
+    await insertAuditLog({
       studentId: id,
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
@@ -1783,13 +1899,13 @@ app.get('/api/student-portal/:id/:section', requireAuth, (req: AuthenticatedRequ
     });
   }
 
-  const exams = getKv<Examination[]>('exams', []);
-  const marks = getKv<ExamMark[]>('marks', []);
-  const attendance = getKv<AttendanceRecord[]>('attendance', []);
-  const invoices = getKv<StudentInvoice[]>('invoices', []);
-  const payments = getKv<FeePayment[]>('payments', []);
-  const announcements = getKv<Announcement[]>('announcements', []);
-  const timetable = getKv<TimetableSlot[]>('timetable', []);
+  const exams = await getKv<Examination[]>('exams', []);
+  const marks = await getKv<ExamMark[]>('marks', []);
+  const attendance = await getKv<AttendanceRecord[]>('attendance', []);
+  const invoices = await getKv<StudentInvoice[]>('invoices', []);
+  const payments = await getKv<FeePayment[]>('payments', []);
+  const announcements = await getKv<Announcement[]>('announcements', []);
+  const timetable = await getKv<TimetableSlot[]>('timetable', []);
 
   if (section === 'exams') {
     const pubIds = new Set(exams.filter((e) => e.status === 'Published').map((e) => e.id));
@@ -1829,9 +1945,9 @@ app.get('/api/student-portal/:id/:section', requireAuth, (req: AuthenticatedRequ
   });
 });
 
-app.post('/api/student-portal/:id/activity', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/student-portal/:id/activity', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
-  if (!assertStudentOrAdminOwnership(req, res, id, 'Student Portal')) return;
+  if (!await assertStudentOrAdminOwnership(req, res, id, 'Student Portal')) return;
   const actor = req.authUser!;
   const { action, details, resource } = req.body || {};
 
@@ -1846,7 +1962,7 @@ app.post('/api/student-portal/:id/activity', requireAuth, (req: AuthenticatedReq
   ]);
   const safeAction = allowedViewActions.has(action) ? (action as AuditLog['action']) : 'VIEW';
 
-  const log = insertAuditLog({
+  const log = await insertAuditLog({
     studentId: id,
     username: actor.username,
     user: `${actor.fullName} (${actor.username})`,
@@ -1863,10 +1979,10 @@ app.post('/api/student-portal/:id/activity', requireAuth, (req: AuthenticatedReq
 });
 
 // Explicitly reject unauthorized Student/Parent mutations on academic/admin endpoints
-const rejectStudentMutations = (moduleName: string) => (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+const rejectStudentMutations = (moduleName: string) => async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   const user = req.authUser;
   if (user && (user.role === 'Student' || user.role === 'Parent')) {
-    recordUnauthorizedAccess(
+    await recordUnauthorizedAccess(
       req,
       moduleName,
       req.originalUrl,
@@ -1880,7 +1996,7 @@ const rejectStudentMutations = (moduleName: string) => (req: AuthenticatedReques
   next();
 };
 
-app.all('/api/marks*', requireAuth, rejectStudentMutations('Examinations'), (_req, res) => {
+app.all('/api/marks*', requireAuth, rejectStudentMutations('Examinations'), async (_req, res) => {
   res.status(405).json({ error: 'Use /api/state/marks with staff privileges.' });
 });
 
@@ -1889,15 +2005,15 @@ app.all(
   '/api/attendance/staff*',
   requireAuth,
   requireRoles(STAFF_ATTENDANCE_ROLES, 'Staff Attendance'),
-  (_req, res) => {
+  async (_req, res) => {
     res.status(404).json({ error: 'Use /api/staff-attendance endpoints.' });
   }
 );
 
-app.all('/api/attendance*', requireAuth, rejectStudentMutations('Attendance'), (_req, res) => {
+app.all('/api/attendance*', requireAuth, rejectStudentMutations('Attendance'), async (_req, res) => {
   res.status(405).json({ error: 'Use /api/state/attendance with staff privileges.' });
 });
-app.all('/api/fees*', requireAuth, rejectStudentMutations('Fees & Invoices'), (_req, res) => {
+app.all('/api/fees*', requireAuth, rejectStudentMutations('Fees & Invoices'), async (_req, res) => {
   res.status(405).json({ error: 'Use /api/state/invoices or /api/state/payments with staff privileges.' });
 });
 
@@ -1908,9 +2024,9 @@ app.get(
   '/api/audit-logs',
   requireAuth,
   requireRoles(ADMIN_ROLES, 'Audit Logs'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { studentId, action, module, status, dateFrom, dateTo, search, filter } = req.query;
-    let logs = db
+    let logs = await db
       .prepare('SELECT * FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT 1000')
       .all() as unknown as AuditLog[];
 
@@ -1955,8 +2071,8 @@ app.get(
   }
 );
 
-app.all('/api/audit-logs*', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-  recordUnauthorizedAccess(
+app.all('/api/audit-logs*', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  await recordUnauthorizedAccess(
     req,
     'Audit Logs',
     req.originalUrl,
@@ -1974,12 +2090,12 @@ app.get(
   '/api/users',
   requireAuth,
   requireRoles(ACCOUNT_ADMIN_ROLES, 'Accounts & RBAC'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const roleFilter = typeof req.query.role === 'string' ? req.query.role.trim() : '';
     const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
 
-    let rows = db
+    let rows = await db
       .prepare("SELECT * FROM user_accounts WHERE status != 'Deleted' ORDER BY role ASC, id ASC")
       .all() as unknown as DbUserRow[];
 
@@ -2007,7 +2123,7 @@ app.post(
   '/api/users',
   requireAuth,
   requireRoles(ACCOUNT_ADMIN_ROLES, 'Accounts & RBAC'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.authUser!;
     const body = req.body || {};
     const username = typeof body.username === 'string' ? body.username.trim() : '';
@@ -2033,17 +2149,17 @@ app.post(
 
     // Only Super Admin can create Super Admin accounts or assign custom per-user permissions
     if (role === 'Super Admin' && actor.role !== 'Super Admin') {
-      recordUnauthorizedAccess(req, 'Accounts & RBAC', 'POST /api/users', `${actor.username} (${actor.role}) tried creating a Super Admin user.`);
+      await recordUnauthorizedAccess(req, 'Accounts & RBAC', 'POST /api/users', `${actor.username} (${actor.role}) tried creating a Super Admin user.`);
       res.status(403).json({ error: 'Forbidden: Super Admin oo kaliya ayaa abuuri kara akoon Super Admin ah.' });
       return;
     }
     if (body.permissions !== undefined && actor.role !== 'Super Admin') {
-      recordUnauthorizedAccess(req, 'Accounts & RBAC', 'POST /api/users', `${actor.username} (${actor.role}) tried assigning custom permissions.`);
+      await recordUnauthorizedAccess(req, 'Accounts & RBAC', 'POST /api/users', `${actor.username} (${actor.role}) tried assigning custom permissions.`);
       res.status(403).json({ error: 'Forbidden: Super Admin oo kaliya ayaa qoondayn kara rukhsado gaar ah.' });
       return;
     }
 
-    const exists = db
+    const exists = await db
       .prepare('SELECT 1 FROM user_accounts WHERE lower(username) = ?')
       .get(username.toLowerCase());
     if (exists) {
@@ -2062,7 +2178,7 @@ app.post(
       : 'Active';
 
     const newId = `USR-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`;
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO user_accounts (
         id, username, email, passwordHash, fullName, role, photoUrl,
         linkedTeacherId, linkedStaffId, linkedStudentId, linkedStudentIds,
@@ -2075,7 +2191,7 @@ app.post(
       hashPassword(password),
       fullName,
       role,
-      body.photoUrl || null,
+      (await externalizeImages(body.photoUrl)) || null,
       body.linkedTeacherId || null,
       body.linkedStaffId || null,
       body.linkedStudentId || (linkedIds && linkedIds[0]) || null,
@@ -2085,7 +2201,7 @@ app.post(
       validStatus
     );
 
-    insertAuditLog({
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -2097,15 +2213,15 @@ app.post(
       ipAddress: getClientIp(req),
     });
 
-    const created = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(newId) as unknown as DbUserRow;
+    const created = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(newId) as unknown as DbUserRow;
     res.status(201).json(sanitizeUser(created));
   }
 );
 
-const handleUpdateUserAccount = (req: AuthenticatedRequest, res: Response) => {
+const handleUpdateUserAccount = async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   const actor = req.authUser!;
-  const existing = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow | undefined;
+  const existing = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow | undefined;
   if (!existing) {
     res.status(404).json({ error: 'Akoonka lama helin.' });
     return;
@@ -2120,7 +2236,7 @@ const handleUpdateUserAccount = (req: AuthenticatedRequest, res: Response) => {
 
   // Enforce Super Admin exclusivity
   if ((existing.role === 'Super Admin' || nextRole === 'Super Admin') && actor.role !== 'Super Admin') {
-    recordUnauthorizedAccess(
+    await recordUnauthorizedAccess(
       req,
       'Accounts & RBAC',
       `user:${id}`,
@@ -2133,14 +2249,14 @@ const handleUpdateUserAccount = (req: AuthenticatedRequest, res: Response) => {
   }
 
   if (body.permissions !== undefined && actor.role !== 'Super Admin') {
-    recordUnauthorizedAccess(req, 'Accounts & RBAC', `user:${id}`, `${actor.username} (${actor.role}) tried changing permissions.`);
+    await recordUnauthorizedAccess(req, 'Accounts & RBAC', `user:${id}`, `${actor.username} (${actor.role}) tried changing permissions.`);
     res.status(403).json({ error: 'Forbidden: Super Admin oo kaliya ayaa wax ka beddeli kara rukhsadaha gaarka ah.' });
     return;
   }
 
   const nextUsername = typeof body.username === 'string' && body.username.trim() ? body.username.trim() : existing.username;
   if (nextUsername.toLowerCase() !== existing.username.toLowerCase()) {
-    const dup = db
+    const dup = await db
       .prepare('SELECT 1 FROM user_accounts WHERE lower(username) = ? AND id != ?')
       .get(nextUsername.toLowerCase(), id);
     if (dup) {
@@ -2186,7 +2302,7 @@ const handleUpdateUserAccount = (req: AuthenticatedRequest, res: Response) => {
     passwordChanged || nextRole !== existing.role || nextStatus !== 'Active';
   const nextTokenVersion = (existing.tokenVersion || 1) + (shouldBumpToken ? 1 : 0);
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE user_accounts SET
       username = ?,
       email = ?,
@@ -2218,7 +2334,7 @@ const handleUpdateUserAccount = (req: AuthenticatedRequest, res: Response) => {
     id
   );
 
-  insertAuditLog({
+  await insertAuditLog({
     username: actor.username,
     user: `${actor.fullName} (${actor.username})`,
     role: actor.role,
@@ -2230,7 +2346,7 @@ const handleUpdateUserAccount = (req: AuthenticatedRequest, res: Response) => {
     ipAddress: getClientIp(req),
   });
 
-  const updated = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow;
+  const updated = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow;
   res.json(sanitizeUser(updated));
 };
 
@@ -2241,10 +2357,10 @@ app.patch(
   '/api/users/:id/status',
   requireAuth,
   requireRoles(ACCOUNT_ADMIN_ROLES, 'Accounts & RBAC'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     const actor = req.authUser!;
-    const target = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow | undefined;
+    const target = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow | undefined;
     if (!target) {
       res.status(404).json({ error: 'Akoonka lama helin.' });
       return;
@@ -2254,7 +2370,7 @@ app.patch(
       return;
     }
     if (target.role === 'Super Admin' && actor.role !== 'Super Admin') {
-      recordUnauthorizedAccess(req, 'Accounts & RBAC', `user:${id}/status`, `${actor.username} tried changing Super Admin status.`);
+      await recordUnauthorizedAccess(req, 'Accounts & RBAC', `user:${id}/status`, `${actor.username} tried changing Super Admin status.`);
       res.status(403).json({ error: 'Forbidden: Super Admin oo kaliya ayaa beddeli kara xaaladda Super Admin.' });
       return;
     }
@@ -2264,13 +2380,13 @@ app.patch(
       return;
     }
     const nextTokenVersion = (target.tokenVersion || 1) + (nextStatus !== 'Active' ? 1 : 0);
-    db.prepare(`
+    await db.prepare(`
       UPDATE user_accounts
       SET status = ?, tokenVersion = ?, updatedAt = datetime('now')
       WHERE id = ?
     `).run(nextStatus, nextTokenVersion, id);
 
-    insertAuditLog({
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -2282,7 +2398,7 @@ app.patch(
       ipAddress: getClientIp(req),
     });
 
-    const updated = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow;
+    const updated = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow;
     res.json(sanitizeUser(updated));
   }
 );
@@ -2291,16 +2407,16 @@ app.post(
   '/api/users/:id/reset-password',
   requireAuth,
   requireRoles(ACCOUNT_ADMIN_ROLES, 'Accounts & RBAC'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     const actor = req.authUser!;
-    const target = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow | undefined;
+    const target = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow | undefined;
     if (!target) {
       res.status(404).json({ error: 'Akoonka lama helin.' });
       return;
     }
     if (target.role === 'Super Admin' && actor.role !== 'Super Admin') {
-      recordUnauthorizedAccess(req, 'Accounts & RBAC', `user:${id}/reset-password`, `${actor.username} tried resetting Super Admin password.`);
+      await recordUnauthorizedAccess(req, 'Accounts & RBAC', `user:${id}/reset-password`, `${actor.username} tried resetting Super Admin password.`);
       res.status(403).json({ error: 'Forbidden: Super Admin oo kaliya ayaa dib u dejin kara furaha Super Admin.' });
       return;
     }
@@ -2315,13 +2431,13 @@ app.post(
     const forceChange = req.body?.mustChangePassword !== undefined ? (req.body.mustChangePassword ? 1 : 0) : target.role === 'Student' ? 1 : 0;
     const nextTokenVersion = (target.tokenVersion || 1) + 1;
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE user_accounts
       SET passwordHash = ?, mustChangePassword = ?, tokenVersion = ?, updatedAt = datetime('now')
       WHERE id = ?
     `).run(hashPassword(rawNewPass), forceChange, nextTokenVersion, id);
 
-    insertAuditLog({
+    await insertAuditLog({
       studentId: target.linkedStudentId || undefined,
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
@@ -2334,7 +2450,7 @@ app.post(
       ipAddress: getClientIp(req),
     });
 
-    const updated = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow;
+    const updated = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow;
     res.json({ success: true, user: sanitizeUser(updated) });
   }
 );
@@ -2343,26 +2459,26 @@ app.delete(
   '/api/users/:id',
   requireAuth,
   requireRoles(ACCOUNT_ADMIN_ROLES, 'Accounts & RBAC'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     const actor = req.authUser!;
     if (actor.id === id) {
       res.status(400).json({ error: 'Ma tirtiri kartid akoonka aad hadda ku jirto!' });
       return;
     }
-    const target = db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow | undefined;
+    const target = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow | undefined;
     if (!target) {
       res.status(404).json({ error: 'Akoonka lama helin.' });
       return;
     }
     if (target.role === 'Super Admin' && actor.role !== 'Super Admin') {
-      recordUnauthorizedAccess(req, 'Accounts & RBAC', `DELETE user:${id}`, `${actor.username} tried deleting Super Admin ${target.username}.`);
+      await recordUnauthorizedAccess(req, 'Accounts & RBAC', `DELETE user:${id}`, `${actor.username} tried deleting Super Admin ${target.username}.`);
       res.status(403).json({ error: 'Forbidden: Super Admin oo kaliya ayaa tirtiri kara akoon Super Admin ah.' });
       return;
     }
-    db.prepare('DELETE FROM user_accounts WHERE id = ?').run(id);
+    await db.prepare('DELETE FROM user_accounts WHERE id = ?').run(id);
 
-    insertAuditLog({
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -2382,8 +2498,8 @@ app.get(
   '/api/rbac/permissions',
   requireAuth,
   requireRoles(['Super Admin', 'Administrator', 'Institute'], 'Accounts & RBAC'),
-  (_req: AuthenticatedRequest, res: Response) => {
-    res.json(getKv<RbacPermissionPolicy[]>('rbacPolicies', DEFAULT_RBAC_POLICIES));
+  async (_req: AuthenticatedRequest, res: Response) => {
+    res.json(await getKv<RbacPermissionPolicy[]>('rbacPolicies', DEFAULT_RBAC_POLICIES));
   }
 );
 
@@ -2391,7 +2507,7 @@ app.put(
   '/api/rbac/permissions',
   requireAuth,
   requireRoles(['Super Admin'], 'Accounts & RBAC'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.authUser!;
     const policies = Array.isArray(req.body?.policies) ? (req.body.policies as RbacPermissionPolicy[]) : null;
     if (!policies || policies.length === 0) {
@@ -2421,8 +2537,8 @@ app.put(
       }
     }
 
-    setKv('rbacPolicies', sanitized);
-    insertAuditLog({
+    await setKv('rbacPolicies', sanitized);
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -2441,12 +2557,12 @@ app.get(
   '/api/auth/login-activity',
   requireAuth,
   requireRoles(ACCOUNT_ADMIN_ROLES, 'Authentication'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const roleFilter = typeof req.query.role === 'string' ? req.query.role.trim() : '';
     const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
 
-    let logs = db
+    let logs = await db
       .prepare(
         `SELECT * FROM audit_logs
          WHERE action IN ('LOGIN', 'LOGIN_FAILED', 'LOGOUT', 'PASSWORD_CHANGE', 'PASSWORD_RESET')
@@ -2497,15 +2613,15 @@ const STATE_KEY_WRITE_ROLES: Record<string, UserRole[]> = {
   tickets: ['Super Admin', 'Administrator', 'Academic Manager', 'Accountant', 'HR Manager', 'Receptionist'],
 };
 
-app.post('/api/leave-requests', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/leave-requests', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   if (['Student', 'Parent', 'Institute'].includes(actor.role)) {
-    recordUnauthorizedAccess(req, 'HR & Payroll', 'POST /api/leave-requests', `${actor.username} (${actor.role}) tried requesting leave.`);
+    await recordUnauthorizedAccess(req, 'HR & Payroll', 'POST /api/leave-requests', `${actor.username} (${actor.role}) tried requesting leave.`);
     res.status(403).json({ error: 'Forbidden' });
     return;
   }
   const body = req.body || {};
-  const leaveRequests = getKv<StaffLeaveRequest[]>('leaveRequests', []);
+  const leaveRequests = await getKv<StaffLeaveRequest[]>('leaveRequests', []);
   const personId = actor.linkedTeacherId || actor.linkedStaffId || actor.id;
   const staffName = typeof body.staffName === 'string' && body.staffName.trim() ? body.staffName.trim() : actor.fullName;
   const newReq: StaffLeaveRequest = {
@@ -2519,8 +2635,8 @@ app.post('/api/leave-requests', requireAuth, (req: AuthenticatedRequest, res: Re
     status: 'Pending',
     requestDate: new Date().toISOString().substring(0, 10),
   };
-  setKv('leaveRequests', [newReq, ...leaveRequests]);
-  insertAuditLog({
+  await setKv('leaveRequests', [newReq, ...leaveRequests]);
+  await insertAuditLog({
     username: actor.username,
     user: `${actor.fullName} (${actor.username})`,
     role: actor.role,
@@ -2538,7 +2654,7 @@ app.put(
   '/api/state/:key',
   requireAuth,
   rejectStudentMutations('System Data'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { key } = req.params;
     const actor = req.authUser!;
 
@@ -2549,7 +2665,7 @@ app.put(
     }
 
     if (!allowedWriteRoles.includes(actor.role)) {
-      recordUnauthorizedAccess(
+      await recordUnauthorizedAccess(
         req,
         'System State',
         `/api/state/${key}`,
@@ -2561,13 +2677,15 @@ app.put(
       return;
     }
 
-    setKv(key, req.body?.data);
-    if (key === 'teachers' && Array.isArray(req.body?.data)) {
-      syncTeacherUserAccounts(req.body.data as Teacher[]);
+    // Embedded images (teacher/staff photos, school logo) go to Object Storage.
+    const data = await externalizeImages(req.body?.data);
+    await setKv(key, data);
+    if (key === 'teachers' && Array.isArray(data)) {
+      await syncTeacherUserAccounts(data as Teacher[]);
     }
 
     if (req.body?.auditAction && req.body?.auditModule && req.body?.auditDetails) {
-      insertAuditLog({
+      await insertAuditLog({
         username: actor.username,
         user: `${actor.fullName} (${actor.username})`,
         role: actor.role,
@@ -2583,11 +2701,23 @@ app.put(
   }
 );
 
+// Live ticket updates (Neon Realtime). Returns a short-lived sealed query that
+// only reveals a fingerprint of the tickets collection; the browser re-fetches
+// GET /api/tickets (role-filtered) when it changes. Called again to renew.
+app.post('/api/realtime/tickets', requireAuth, async (_req: AuthenticatedRequest, res: Response) => {
+  if (!realtimeEnabled) {
+    res.status(503).json({ error: 'Realtime is not configured.' });
+    return;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ url: realtimeUrl, sealed: await sealTicketsVersion() });
+});
+
 // Student/Parent permitted endpoint to submit or reply to Support Tickets only
-app.post('/api/tickets', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/tickets', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   const body = req.body || {};
-  const tickets = getKv<SupportTicket[]>('tickets', []);
+  const tickets = await getKv<SupportTicket[]>('tickets', []);
   const ticketNum = `TKT-2026-${Math.floor(100 + Math.random() * 900)}`;
   const now = new Date().toISOString().substring(0, 16).replace('T', ' ');
   const newTicket: SupportTicket = {
@@ -2610,8 +2740,8 @@ app.post('/api/tickets', requireAuth, (req: AuthenticatedRequest, res: Response)
       },
     ],
   };
-  setKv('tickets', [newTicket, ...tickets]);
-  insertAuditLog({
+  await setKv('tickets', [newTicket, ...tickets]);
+  await insertAuditLog({
     studentId: actor.linkedStudentId,
     username: actor.username,
     user: `${actor.fullName} (${actor.username})`,
@@ -2626,10 +2756,10 @@ app.post('/api/tickets', requireAuth, (req: AuthenticatedRequest, res: Response)
   res.status(201).json(newTicket);
 });
 
-app.post('/api/tickets/:id/reply', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/tickets/:id/reply', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   const { id } = req.params;
-  const tickets = getKv<SupportTicket[]>('tickets', []);
+  const tickets = await getKv<SupportTicket[]>('tickets', []);
   const target = tickets.find((t) => t.id === id);
   if (!target) {
     res.status(404).json({ error: 'Ticket not found.' });
@@ -2640,7 +2770,7 @@ app.post('/api/tickets/:id/reply', requireAuth, (req: AuthenticatedRequest, res:
     target.requesterEmail.toLowerCase() !== actor.email.toLowerCase() &&
     target.requesterName.toLowerCase() !== actor.fullName.toLowerCase()
   ) {
-    recordUnauthorizedAccess(req, 'Support Desk', `ticket:${id}`, `Unauthorized ticket reply attempt by ${actor.username}.`);
+    await recordUnauthorizedAccess(req, 'Support Desk', `ticket:${id}`, `Unauthorized ticket reply attempt by ${actor.username}.`);
     res.status(403).json({ error: 'Forbidden' });
     return;
   }
@@ -2662,14 +2792,14 @@ app.post('/api/tickets/:id/reply', requireAuth, (req: AuthenticatedRequest, res:
         }
       : t
   );
-  setKv('tickets', updated);
+  await setKv('tickets', updated);
   res.json({ ok: true });
 });
 
 // Live ticket list (polled by the frontend). Students/Parents only see their own tickets.
-app.get('/api/tickets', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/tickets', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
-  const tickets = getKv<SupportTicket[]>('tickets', []);
+  const tickets = await getKv<SupportTicket[]>('tickets', []);
   if (actor.role === 'Student' || actor.role === 'Parent') {
     res.json(
       tickets.filter(
@@ -2695,7 +2825,7 @@ app.patch(
   '/api/tickets/:id/status',
   requireAuth,
   requireRoles(TICKET_MANAGER_ROLES, 'Support Desk'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.authUser!;
     const { id } = req.params;
     const status = req.body?.status;
@@ -2703,16 +2833,16 @@ app.patch(
       res.status(400).json({ error: 'Invalid status.' });
       return;
     }
-    const tickets = getKv<SupportTicket[]>('tickets', []);
+    const tickets = await getKv<SupportTicket[]>('tickets', []);
     if (!tickets.some((t) => t.id === id)) {
       res.status(404).json({ error: 'Ticket not found.' });
       return;
     }
-    setKv(
+    await setKv(
       'tickets',
       tickets.map((t) => (t.id === id ? { ...t, status } : t))
     );
-    insertAuditLog({
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -2731,10 +2861,10 @@ app.post(
   '/api/admin/reset-seed',
   requireAuth,
   requireRoles(ACCOUNT_ADMIN_ROLES, 'Settings'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.authUser!;
-    resetAllToSeed();
-    insertAuditLog({
+    await resetAllToSeed();
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -2784,10 +2914,10 @@ function getAllowedSearchCategories(role: UserRole): Exclude<SearchCategory, 'al
   }
 }
 
-app.get('/api/search', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/search', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   if (actor.role === 'Student' || actor.role === 'Parent') {
-    recordUnauthorizedAccess(
+    await recordUnauthorizedAccess(
       req,
       'Global Search',
       req.originalUrl,
@@ -2810,7 +2940,7 @@ app.get('/api/search', requireAuth, (req: AuthenticatedRequest, res: Response) =
     (!ALL_SEARCH_CATEGORIES.includes(requestedCategory as Exclude<SearchCategory, 'all'>) ||
       !allowedCategories.includes(requestedCategory as Exclude<SearchCategory, 'all'>))
   ) {
-    recordUnauthorizedAccess(
+    await recordUnauthorizedAccess(
       req,
       'Global Search',
       req.originalUrl,
@@ -2829,14 +2959,14 @@ app.get('/api/search', requireAuth, (req: AuthenticatedRequest, res: Response) =
   const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '20'), 10) || 20));
   const offset = (page - 1) * limit;
 
-  const classes = getKv<SchoolClass[]>('classes', []);
+  const classes = await getKv<SchoolClass[]>('classes', []);
   const classMap = new Map(classes.map((c) => [c.id, c]));
-  const subjects = getKv<Subject[]>('subjects', []);
-  const teachers = getKv<Teacher[]>('teachers', []);
-  const staff = getKv<StaffMember[]>('staff', []);
-  const exams = getKv<Examination[]>('exams', []);
-  const invoices = getKv<StudentInvoice[]>('invoices', []);
-  const timetable = getKv<TimetableSlot[]>('timetable', []);
+  const subjects = await getKv<Subject[]>('subjects', []);
+  const teachers = await getKv<Teacher[]>('teachers', []);
+  const staff = await getKv<StaffMember[]>('staff', []);
+  const exams = await getKv<Examination[]>('exams', []);
+  const invoices = await getKv<StudentInvoice[]>('invoices', []);
+  const timetable = await getKv<TimetableSlot[]>('timetable', []);
 
   // Determine classes assigned to Teacher (if Teacher role)
   const teacherAssignedClassIds = new Set<string>();
@@ -2859,7 +2989,7 @@ app.get('/api/search', requireAuth, (req: AuthenticatedRequest, res: Response) =
     });
   }
 
-  const studentRows = db
+  const studentRows = await db
     .prepare('SELECT * FROM students WHERE isDeleted = 0 ORDER BY fullName ASC')
     .all() as unknown as DbStudentRow[];
   const studentMap = new Map(studentRows.map((s) => [s.id, s]));
@@ -3137,11 +3267,11 @@ app.get('/api/search', requireAuth, (req: AuthenticatedRequest, res: Response) =
 // ============================================================
 // MODULE 2: STAFF ATTENDANCE ENDPOINTS (STRICTLY FORBIDDEN FOR TEACHERS)
 // ============================================================
-const handleGetStaffAttendance = (req: AuthenticatedRequest, res: Response) => {
+const handleGetStaffAttendance = async (req: AuthenticatedRequest, res: Response) => {
   const dateFilter = typeof req.query.date === 'string' ? req.query.date.trim() : '';
   const staffIdFilter = typeof req.query.staffId === 'string' ? req.query.staffId.trim() : '';
 
-  let rows = db
+  let rows = await db
     .prepare('SELECT * FROM staff_attendance ORDER BY date DESC, personName ASC')
     .all() as unknown as StaffAttendanceRecord[];
 
@@ -3165,11 +3295,11 @@ app.get(
   '/api/staff-attendance/reports',
   requireAuth,
   requireRoles(STAFF_ATTENDANCE_ROLES, 'Staff Attendance'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const dateFrom = typeof req.query.dateFrom === 'string' ? req.query.dateFrom.trim() : '';
     const dateTo = typeof req.query.dateTo === 'string' ? req.query.dateTo.trim() : '';
 
-    let rows = db
+    let rows = await db
       .prepare('SELECT * FROM staff_attendance ORDER BY date DESC, personName ASC')
       .all() as unknown as StaffAttendanceRecord[];
 
@@ -3191,15 +3321,15 @@ app.post(
   '/api/staff-attendance',
   requireAuth,
   requireRoles(STAFF_ATTENDANCE_ROLES, 'Staff Attendance'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.authUser!;
     const body = req.body || {};
     const items: any[] = Array.isArray(body.records) ? body.records : [body];
 
-    const staffList = getKv<StaffMember[]>('staff', []);
-    const teacherList = getKv<Teacher[]>('teachers', []);
+    const staffList = await getKv<StaffMember[]>('staff', []);
+    const teacherList = await getKv<Teacher[]>('teachers', []);
 
-    const upsertStmt = db.prepare(`
+    const upsertStmt = await db.prepare(`
       INSERT INTO staff_attendance (
         id, date, staffId, personName, department, roleTitle, status, checkInTime, checkOutTime, remarks, recordedBy
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -3226,7 +3356,7 @@ app.post(
       const checkOutTime = typeof item.checkOutTime === 'string' ? item.checkOutTime : '13:30';
       const remarks = typeof item.remarks === 'string' ? item.remarks : '';
 
-      upsertStmt.run(
+      await upsertStmt.run(
         id,
         item.date,
         item.staffId,
@@ -3239,7 +3369,7 @@ app.post(
         remarks,
         actor.username
       );
-      const row = db.prepare('SELECT * FROM staff_attendance WHERE id = ?').get(id) as unknown as StaffAttendanceRecord;
+      const row = await db.prepare('SELECT * FROM staff_attendance WHERE id = ?').get(id) as unknown as StaffAttendanceRecord;
       if (row) saved.push(row);
     }
 
@@ -3248,7 +3378,7 @@ app.post(
       return;
     }
 
-    insertAuditLog({
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -3264,10 +3394,10 @@ app.post(
   }
 );
 
-const handleUpdateStaffAttendance = (req: AuthenticatedRequest, res: Response) => {
+const handleUpdateStaffAttendance = async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   const actor = req.authUser!;
-  const existing = db
+  const existing = await db
     .prepare('SELECT * FROM staff_attendance WHERE id = ?')
     .get(id) as unknown as StaffAttendanceRecord | undefined;
   if (!existing) {
@@ -3279,7 +3409,7 @@ const handleUpdateStaffAttendance = (req: AuthenticatedRequest, res: Response) =
     ? updates.status
     : existing.status;
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE staff_attendance
     SET status = ?, checkInTime = ?, checkOutTime = ?, remarks = ?, recordedBy = ?, updatedAt = datetime('now')
     WHERE id = ?
@@ -3292,7 +3422,7 @@ const handleUpdateStaffAttendance = (req: AuthenticatedRequest, res: Response) =
     id
   );
 
-  insertAuditLog({
+  await insertAuditLog({
     username: actor.username,
     user: `${actor.fullName} (${actor.username})`,
     role: actor.role,
@@ -3304,7 +3434,7 @@ const handleUpdateStaffAttendance = (req: AuthenticatedRequest, res: Response) =
     ipAddress: getClientIp(req),
   });
 
-  const updated = db.prepare('SELECT * FROM staff_attendance WHERE id = ?').get(id) as unknown as StaffAttendanceRecord;
+  const updated = await db.prepare('SELECT * FROM staff_attendance WHERE id = ?').get(id) as unknown as StaffAttendanceRecord;
   res.json(updated);
 };
 
@@ -3325,19 +3455,19 @@ app.delete(
   '/api/staff-attendance/:id',
   requireAuth,
   requireRoles(STAFF_ATTENDANCE_ROLES, 'Staff Attendance'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     const actor = req.authUser!;
-    const existing = db
+    const existing = await db
       .prepare('SELECT * FROM staff_attendance WHERE id = ?')
       .get(id) as unknown as StaffAttendanceRecord | undefined;
     if (!existing) {
       res.status(404).json({ error: 'Diiwaanka lama helin.' });
       return;
     }
-    db.prepare('DELETE FROM staff_attendance WHERE id = ?').run(id);
+    await db.prepare('DELETE FROM staff_attendance WHERE id = ?').run(id);
 
-    insertAuditLog({
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -3360,13 +3490,13 @@ app.get(
   '/api/exam-cards/batches',
   requireAuth,
   requireRoles(EXAM_CARD_ROLES, 'Examination Cards'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const academicYear = typeof req.query.academicYear === 'string' ? req.query.academicYear.trim() : '';
     const classId = typeof req.query.classId === 'string' ? req.query.classId.trim() : '';
     const examTitle = typeof req.query.examTitle === 'string' ? req.query.examTitle.trim().toLowerCase() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
 
-    let batches = db
+    let batches = await db
       .prepare('SELECT * FROM exam_card_batches WHERE isDeleted = 0 ORDER BY createdAt DESC, id DESC')
       .all() as unknown as ExamCardBatch[];
 
@@ -3398,7 +3528,7 @@ app.get(
   '/api/exam-cards',
   requireAuth,
   requireRoles(EXAM_CARD_ROLES, 'Examination Cards'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const batchId = typeof req.query.batchId === 'string' ? req.query.batchId.trim() : '';
     const academicYear = typeof req.query.academicYear === 'string' ? req.query.academicYear.trim() : '';
     const classId = typeof req.query.classId === 'string' ? req.query.classId.trim() : '';
@@ -3406,9 +3536,9 @@ app.get(
     const studentId = typeof req.query.studentId === 'string' ? req.query.studentId.trim() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
 
-    let cards = db
+    let cards = (await db
       .prepare('SELECT * FROM exam_cards WHERE isDeleted = 0 ORDER BY batchId DESC, rollNumber ASC, studentName ASC')
-      .all()
+      .all())
       .map((r: any) => ({ ...r, isDeleted: Boolean(r.isDeleted) })) as ExamCard[];
 
     if (batchId && batchId !== 'all') {
@@ -3446,7 +3576,7 @@ app.post(
   '/api/exam-cards/generate',
   requireAuth,
   requireRoles(EXAM_CARD_ROLES, 'Examination Cards'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.authUser!;
     const body = req.body || {};
 
@@ -3469,14 +3599,14 @@ app.post(
       return;
     }
 
-    const classes = getKv<SchoolClass[]>('classes', []);
+    const classes = await getKv<SchoolClass[]>('classes', []);
     const targetClass = classes.find((c) => c.id === classId);
     if (!targetClass) {
       res.status(404).json({ error: 'Fasalka la doortay lama helin.' });
       return;
     }
 
-    let candidateStudents = db
+    let candidateStudents = await db
       .prepare('SELECT * FROM students WHERE isDeleted = 0 AND classId = ? ORDER BY CAST(rollNumber AS INTEGER) ASC, fullName ASC')
       .all(classId) as unknown as DbStudentRow[];
 
@@ -3508,7 +3638,7 @@ app.post(
     }
 
     // Check existing non-deleted cards for same (studentId, classId, academicYear, examTitle)
-    const existingCards = db
+    const existingCards = await db
       .prepare(
         `SELECT * FROM exam_cards
          WHERE isDeleted = 0 AND classId = ? AND academicYear = ? AND lower(examTitle) = lower(?)`
@@ -3545,7 +3675,7 @@ app.post(
     const nowIso = new Date().toISOString().replace('T', ' ').substring(0, 19);
     const batchId = `ECB-${Date.now().toString(36).toUpperCase()}-${Math.floor(10 + Math.random() * 90)}`;
 
-    const insertCardStmt = db.prepare(`
+    const insertCardStmt = await db.prepare(`
       INSERT INTO exam_cards (
         id, batchId, studentId, rollNumber, studentName, studentArabicName, photoUrl,
         classId, className, section, shift, academicYear, examId, examTitle, examDate,
@@ -3553,7 +3683,7 @@ app.post(
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 0)
     `);
 
-    const updateCardStmt = db.prepare(`
+    const updateCardStmt = await db.prepare(`
       UPDATE exam_cards SET
         rollNumber = ?,
         studentName = ?,
@@ -3571,12 +3701,11 @@ app.post(
 
     const createdCards: ExamCard[] = [];
     const existingCardSeqBase =
-      (db.prepare('SELECT COUNT(*) as cnt FROM exam_cards').get() as { cnt: number }).cnt + 1;
+      (await db.prepare('SELECT COUNT(*) as cnt FROM exam_cards').get() as { cnt: number }).cnt + 1;
 
-    db.exec('BEGIN');
-    try {
+    await db.transaction(async () => {
       if (toCreate.length > 0) {
-        db.prepare(`
+        await db.prepare(`
           INSERT INTO exam_card_batches (
             id, academicYear, examId, examTitle, classId, className, section, shift,
             examDate, instructions, cardsPerPage, studentCount, cardCount,
@@ -3602,10 +3731,10 @@ app.post(
           nowIso
         );
 
-        toCreate.forEach((st, idx) => {
+        for (const [idx, st] of toCreate.entries()) {
           const cardId = `EC-${new Date().getFullYear()}-${String(existingCardSeqBase + idx).padStart(4, '0')}-${Math.floor(10 + Math.random() * 89)}`;
           const seatNo = `K-${st.rollNumber || idx + 1}`;
-          insertCardStmt.run(
+          await insertCardStmt.run(
             cardId,
             batchId,
             st.id,
@@ -3624,13 +3753,13 @@ app.post(
             instructions,
             seatNo
           );
-          const inserted = db.prepare('SELECT * FROM exam_cards WHERE id = ?').get(cardId) as any;
+          const inserted = await db.prepare('SELECT * FROM exam_cards WHERE id = ?').get(cardId) as any;
           if (inserted) createdCards.push({ ...inserted, isDeleted: false });
-        });
+        }
       }
 
       for (const item of toRegenerate) {
-        updateCardStmt.run(
+        await updateCardStmt.run(
           item.student.rollNumber,
           item.student.fullName,
           item.student.arabicName || '',
@@ -3642,21 +3771,17 @@ app.post(
           instructions,
           item.cardId
         );
-        const refreshed = db.prepare('SELECT * FROM exam_cards WHERE id = ?').get(item.cardId) as any;
+        const refreshed = await db.prepare('SELECT * FROM exam_cards WHERE id = ?').get(item.cardId) as any;
         if (refreshed) createdCards.push({ ...refreshed, isDeleted: false });
       }
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+    });
 
     const batchRow =
       toCreate.length > 0
-        ? (db.prepare('SELECT * FROM exam_card_batches WHERE id = ?').get(batchId) as unknown as ExamCardBatch)
+        ? (await db.prepare('SELECT * FROM exam_card_batches WHERE id = ?').get(batchId) as unknown as ExamCardBatch)
         : null;
 
-    insertAuditLog({
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -3683,10 +3808,10 @@ app.put(
   '/api/exam-cards/batches/:id',
   requireAuth,
   requireRoles(EXAM_CARD_ROLES, 'Examination Cards'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     const actor = req.authUser!;
-    const existing = db
+    const existing = await db
       .prepare('SELECT * FROM exam_card_batches WHERE id = ? AND isDeleted = 0')
       .get(id) as unknown as ExamCardBatch | undefined;
 
@@ -3703,20 +3828,20 @@ app.put(
     const nextCardsPerPage: 5 | 8 = body.cardsPerPage !== undefined ? (Number(body.cardsPerPage) === 5 ? 5 : 8) : (existing.cardsPerPage === 5 ? 5 : 8);
     const nextStatus = ['Active', 'Archived'].includes(body.status) ? body.status : existing.status;
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE exam_card_batches
       SET academicYear = ?, examTitle = ?, examDate = ?, instructions = ?, cardsPerPage = ?, status = ?, updatedAt = datetime('now')
       WHERE id = ?
     `).run(nextAcademicYear, nextExamTitle, nextExamDate, nextInstructions, nextCardsPerPage, nextStatus, id);
 
     // Propagate updated period/date/instructions to cards in this batch
-    db.prepare(`
+    await db.prepare(`
       UPDATE exam_cards
       SET academicYear = ?, examTitle = ?, examDate = ?, instructions = ?, updatedAt = datetime('now')
       WHERE batchId = ? AND isDeleted = 0
     `).run(nextAcademicYear, nextExamTitle, nextExamDate, nextInstructions, id);
 
-    insertAuditLog({
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -3728,7 +3853,7 @@ app.put(
       ipAddress: getClientIp(req),
     });
 
-    const updatedBatch = db.prepare('SELECT * FROM exam_card_batches WHERE id = ?').get(id) as unknown as ExamCardBatch;
+    const updatedBatch = await db.prepare('SELECT * FROM exam_card_batches WHERE id = ?').get(id) as unknown as ExamCardBatch;
     res.json(updatedBatch);
   }
 );
@@ -3737,10 +3862,10 @@ app.post(
   '/api/exam-cards/batches/:id/regenerate',
   requireAuth,
   requireRoles(EXAM_CARD_ROLES, 'Examination Cards'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     const actor = req.authUser!;
-    const batch = db
+    const batch = await db
       .prepare('SELECT * FROM exam_card_batches WHERE id = ? AND isDeleted = 0')
       .get(id) as unknown as ExamCardBatch | undefined;
 
@@ -3749,19 +3874,19 @@ app.post(
       return;
     }
 
-    const classes = getKv<SchoolClass[]>('classes', []);
+    const classes = await getKv<SchoolClass[]>('classes', []);
     const cls = classes.find((c) => c.id === batch.classId);
-    const activeCards = db
+    const activeCards = await db
       .prepare('SELECT * FROM exam_cards WHERE batchId = ? AND isDeleted = 0')
       .all(id) as unknown as ExamCard[];
 
     let refreshedCount = 0;
     for (const card of activeCards) {
-      const stu = db
+      const stu = await db
         .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
         .get(card.studentId) as unknown as DbStudentRow | undefined;
       if (!stu) continue;
-      db.prepare(`
+      await db.prepare(`
         UPDATE exam_cards SET
           rollNumber = ?,
           studentName = ?,
@@ -3785,9 +3910,9 @@ app.post(
       refreshedCount++;
     }
 
-    db.prepare(`UPDATE exam_card_batches SET updatedAt = datetime('now') WHERE id = ?`).run(id);
+    await db.prepare(`UPDATE exam_card_batches SET updatedAt = datetime('now') WHERE id = ?`).run(id);
 
-    insertAuditLog({
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -3799,9 +3924,9 @@ app.post(
       ipAddress: getClientIp(req),
     });
 
-    const cards = db
+    const cards = (await db
       .prepare('SELECT * FROM exam_cards WHERE batchId = ? AND isDeleted = 0 ORDER BY rollNumber ASC')
-      .all(id)
+      .all(id))
       .map((r: any) => ({ ...r, isDeleted: Boolean(r.isDeleted) })) as ExamCard[];
 
     res.json({ ok: true, refreshedCount, cards });
@@ -3812,10 +3937,10 @@ app.delete(
   '/api/exam-cards/batches/:id',
   requireAuth,
   requireRoles(EXAM_CARD_ROLES, 'Examination Cards'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     const actor = req.authUser!;
-    const existing = db
+    const existing = await db
       .prepare('SELECT * FROM exam_card_batches WHERE id = ? AND isDeleted = 0')
       .get(id) as unknown as ExamCardBatch | undefined;
 
@@ -3825,21 +3950,16 @@ app.delete(
     }
 
     const deletedAt = new Date().toISOString();
-    db.exec('BEGIN');
-    try {
-      db.prepare(
+    await db.transaction(async () => {
+      await db.prepare(
         `UPDATE exam_card_batches SET isDeleted = 1, status = 'Deleted', updatedAt = datetime('now') WHERE id = ?`
       ).run(id);
-      db.prepare(
+      await db.prepare(
         `UPDATE exam_cards SET isDeleted = 1, status = 'Deleted', deletedAt = ?, deletedBy = ?, updatedAt = datetime('now') WHERE batchId = ? AND isDeleted = 0`
       ).run(deletedAt, actor.username, id);
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+    });
 
-    insertAuditLog({
+    await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
       role: actor.role,
@@ -3859,10 +3979,10 @@ app.put(
   '/api/exam-cards/:id',
   requireAuth,
   requireRoles(EXAM_CARD_ROLES, 'Examination Cards'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     const actor = req.authUser!;
-    const existing = db
+    const existing = await db
       .prepare('SELECT * FROM exam_cards WHERE id = ? AND isDeleted = 0')
       .get(id) as unknown as ExamCard | undefined;
 
@@ -3879,13 +3999,13 @@ app.put(
     const nextSeatNumber = typeof updates.seatNumber === 'string' ? updates.seatNumber : existing.seatNumber;
     const nextStatus = ['Active', 'Revoked'].includes(updates.status) ? updates.status : existing.status;
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE exam_cards
       SET examTitle = ?, academicYear = ?, examDate = ?, instructions = ?, seatNumber = ?, status = ?, updatedAt = datetime('now')
       WHERE id = ?
     `).run(nextExamTitle, nextAcademicYear, nextExamDate, nextInstructions, nextSeatNumber, nextStatus, id);
 
-    insertAuditLog({
+    await insertAuditLog({
       studentId: existing.studentId,
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
@@ -3898,7 +4018,7 @@ app.put(
       ipAddress: getClientIp(req),
     });
 
-    const updated = db.prepare('SELECT * FROM exam_cards WHERE id = ?').get(id) as any;
+    const updated = await db.prepare('SELECT * FROM exam_cards WHERE id = ?').get(id) as any;
     res.json({ ...updated, isDeleted: Boolean(updated.isDeleted) });
   }
 );
@@ -3907,10 +4027,10 @@ app.delete(
   '/api/exam-cards/:id',
   requireAuth,
   requireRoles(EXAM_CARD_ROLES, 'Examination Cards'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     const actor = req.authUser!;
-    const existing = db
+    const existing = await db
       .prepare('SELECT * FROM exam_cards WHERE id = ? AND isDeleted = 0')
       .get(id) as unknown as ExamCard | undefined;
 
@@ -3920,7 +4040,7 @@ app.delete(
     }
 
     const deletedAt = new Date().toISOString();
-    db.prepare(`
+    await db.prepare(`
       UPDATE exam_cards
       SET isDeleted = 1, status = 'Deleted', deletedAt = ?, deletedBy = ?, updatedAt = datetime('now')
       WHERE id = ?
@@ -3928,16 +4048,16 @@ app.delete(
 
     // Update parent batch card count cleanly
     const remainingCount = (
-      db
+      await db
         .prepare('SELECT COUNT(*) as cnt FROM exam_cards WHERE batchId = ? AND isDeleted = 0')
         .get(existing.batchId) as { cnt: number }
     ).cnt;
-    db.prepare(`UPDATE exam_card_batches SET cardCount = ?, updatedAt = datetime('now') WHERE id = ?`).run(
+    await db.prepare(`UPDATE exam_card_batches SET cardCount = ?, updatedAt = datetime('now') WHERE id = ?`).run(
       remainingCount,
       existing.batchId
     );
 
-    insertAuditLog({
+    await insertAuditLog({
       studentId: existing.studentId,
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,
@@ -3955,7 +4075,7 @@ app.delete(
 );
 
 // Catch-all for unknown /api routes (returns JSON 404 instead of HTML)
-app.use('/api', (_req, res) => {
+app.use('/api', async (_req, res) => {
   res.status(404).json({ error: 'API endpoint lama helin.' });
 });
 
@@ -3966,6 +4086,8 @@ const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
 async function startServer() {
+  await ensureDatabase();
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -3977,18 +4099,32 @@ async function startServer() {
     const distDir = path.resolve(process.cwd(), 'dist');
     if (fs.existsSync(distDir)) {
       app.use(express.static(distDir));
-      app.get('*', (_req, res) => {
+      app.get('*', async (_req, res) => {
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }
   }
+
+  // Last-resort error handler (database errors from async handlers end up here).
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[Machadka Qardho SMS] Request failed:', err);
+    if (!res.headersSent) res.status(500).json({ error: 'Cillad server ayaa dhacday. Fadlan isku day mar kale.' });
+  });
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Machadka Qardho SMS] Server listening on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+// On Vercel the platform serves the exported app and the CDN serves dist/.
+if (process.env.VERCEL) {
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[Machadka Qardho SMS] Request failed:', err);
+    if (!res.headersSent) res.status(500).json({ error: 'Cillad server ayaa dhacday. Fadlan isku day mar kale.' });
+  });
+} else {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

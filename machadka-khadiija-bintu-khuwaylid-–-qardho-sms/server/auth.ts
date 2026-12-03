@@ -18,6 +18,10 @@ function getAuthSecret(): string {
   if (process.env.AUTH_SECRET && process.env.AUTH_SECRET.trim().length >= 16) {
     return process.env.AUTH_SECRET.trim();
   }
+  if (process.env.VERCEL) {
+    // Serverless instances share no disk, so a generated secret would differ per instance.
+    throw new Error('AUTH_SECRET (at least 16 characters) must be set in the Vercel project environment.');
+  }
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }

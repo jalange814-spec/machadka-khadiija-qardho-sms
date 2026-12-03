@@ -13,3 +13,7 @@ public/assets/aistudio/*.csv
 
 # Sawirro & liisaska fasallada (xog arday) - ha gelin GitHub
 /Claude outputs/
+.neon
+
+# Vercel (build output, project link)
+.vercel

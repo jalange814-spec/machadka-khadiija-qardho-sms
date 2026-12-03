@@ -18,6 +18,27 @@ services:
         generateValue: true
       - key: GEMINI_API_KEY
         sync: false
+      # Neon: values from `neon env pull` (see .env.example). Set them in the
+      # Render dashboard; they are secrets and must not be committed.
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_ENDPOINT_URL_S3
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: NEON_REALTIME_URL
+        sync: false
+      - key: NEON_REALTIME_SECRET
+        sync: false
+    # The disk still holds the live SQLite database. Keep it until production has
+    # been copied to Neon (scripts/migrate-sqlite-to-neon.ts) and verified; then
+    # this block can be removed.
     disk:
       name: machadka-data
       mountPath: /var/data
