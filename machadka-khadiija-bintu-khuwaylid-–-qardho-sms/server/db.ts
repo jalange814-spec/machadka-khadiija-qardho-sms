@@ -493,7 +493,7 @@ const STANDARD_ACCOUNTS: Array<{
 }> = [
   {
     id: 'USR-ADMIN-01',
-    username: 'admin',
+    username: 'khadar', // renamed from "admin" (2026-12-03); keep in sync or startup renames it back
     email: 'admin@machadkakhadiija.edu.so',
     password: process.env.SEED_SUPER_ADMIN_PASS || 'admin',
     fullName: 'Sheekh Maxamed Cali (Super Admin)',
@@ -549,6 +549,26 @@ const STANDARD_ACCOUNTS: Array<{
   },
 ];
 
+// Compound first names that belong together: "Umul Khayr" -> "umulkhayr".
+const NAME_PREFIXES = new Set(['umul', 'ummu', 'ummul', 'abu', 'abdi', 'cabdi', 'abdul', 'cabdul']);
+
+/** A teacher's login name: their first name in lowercase (xamdi, saynab), unique among accounts. */
+export async function teacherUsernameFromName(fullName: string): Promise<string> {
+  const words = fullName
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z\s]/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  let base = words[0] || 'macallin';
+  if (NAME_PREFIXES.has(base) && words[1]) base += words[1];
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? base : `${base}${n}`;
+    const taken = await db.prepare('SELECT 1 FROM user_accounts WHERE lower(username) = ?').get(candidate);
+    if (!taken) return candidate;
+  }
+}
+
 export async function syncTeacherUserAccounts(teachersList: Teacher[]): Promise<void> {
   const defaultTeacherPass = process.env.SEED_TEACHER_PASS || 'admin';
   const insertStmt = await db.prepare(`
@@ -572,7 +592,7 @@ export async function syncTeacherUserAccounts(teachersList: Teacher[]): Promise<
       const targetStatus: UserAccount['status'] = t.status === 'Resigned' ? 'Deactivated' : 'Active';
       await insertStmt.run(
         `USR-${t.id}`,
-        t.id.toLowerCase(),
+        await teacherUsernameFromName(t.fullName),
         t.email || `${t.id.toLowerCase()}@machadkakhadiija.edu.so`,
         hashPassword(defaultTeacherPass),
         t.fullName,
