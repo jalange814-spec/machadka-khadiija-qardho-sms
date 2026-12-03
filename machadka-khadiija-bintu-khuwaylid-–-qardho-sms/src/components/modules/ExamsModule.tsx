@@ -49,6 +49,8 @@ export const ExamsModule: React.FC = () => {
     clearNavigationIntent,
   } = useApp();
 
+  // Teachers only enter results: single-subject entry and the bulk matrix.
+  const isTeacher = currentRole === 'Teacher';
   const canManageExams =
     currentRole === 'Super Admin' ||
     currentRole === 'Administrator' ||
@@ -77,18 +79,18 @@ export const ExamsModule: React.FC = () => {
       const stu = students.find((s) => s.id === focusedRecordIntent.id);
       if (stu) {
         setSelectedClassId(stu.classId);
-        setActiveTab('report_cards');
+        if (!isTeacher) setActiveTab('report_cards');
       }
       setFocusedRecordIntent(null);
     }
-  }, [focusedRecordIntent, students, setFocusedRecordIntent]);
+  }, [focusedRecordIntent, students, setFocusedRecordIntent, isTeacher]);
 
   useEffect(() => {
     if (navigationIntent?.module !== 'exams') return;
     const { tab, action } = navigationIntent;
     if (
       tab &&
-      ['marks_entry', 'bulk_matrix', 'report_cards', 'exam_certificates', 'exams_list'].includes(tab)
+      (isTeacher ? ['marks_entry', 'bulk_matrix'] : ['marks_entry', 'bulk_matrix', 'report_cards', 'exam_certificates', 'exams_list']).includes(tab)
     ) {
       setActiveTab(tab as typeof activeTab);
     }
@@ -97,7 +99,7 @@ export const ExamsModule: React.FC = () => {
       setIsNewExamOpen(true);
     }
     clearNavigationIntent();
-  }, [navigationIntent, canManageExams, clearNavigationIntent]);
+  }, [navigationIntent, canManageExams, clearNavigationIntent, isTeacher]);
 
   // Modals
   const [isNewExamOpen, setIsNewExamOpen] = useState(false);
@@ -141,6 +143,14 @@ export const ExamsModule: React.FC = () => {
   const classSubjects = subjects.filter(
     (s) => !s.classId || s.classId === selectedClassId
   );
+
+  // The subject picker only offers the selected class's subjects.
+  const subjectsForClass = availableSubjects.filter((s) => !s.classId || s.classId === selectedClassId);
+  useEffect(() => {
+    if (subjectsForClass.length > 0 && !subjectsForClass.some((s) => s.id === selectedSubjectId)) {
+      setSelectedSubjectId(subjectsForClass[0].id);
+    }
+  }, [subjectsForClass, selectedSubjectId]);
 
   const calculateGrade = (score: number) => {
     if (score >= 95) return 'A+';
@@ -453,15 +463,15 @@ export const ExamsModule: React.FC = () => {
               <Table className="w-3.5 h-3.5" />
               Shaxda Guud (Bulk Matrix)
             </button>
-            <button
+            {!isTeacher && (<button
               onClick={() => setActiveTab('report_cards')}
               className={`px-3 py-1.5 rounded-md transition-colors ${
                 activeTab === 'report_cards' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xs font-bold' : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Warqadaha Natiijada
-            </button>
-            <button
+            </button>)}
+            {!isTeacher && (<button
               onClick={() => setActiveTab('exam_certificates')}
               className={`px-3 py-1.5 rounded-md transition-colors flex items-center gap-1 ${
                 activeTab === 'exam_certificates' ? 'bg-white dark:bg-slate-900 text-[#005A51] dark:text-amber-300 shadow-2xs font-bold' : 'text-slate-600 dark:text-slate-400'
@@ -469,15 +479,15 @@ export const ExamsModule: React.FC = () => {
             >
               <Award className="w-3.5 h-3.5 text-amber-500" />
               Shahaado Imtixaan
-            </button>
-            <button
+            </button>)}
+            {!isTeacher && (<button
               onClick={() => setActiveTab('exams_list')}
               className={`px-3 py-1.5 rounded-md transition-colors ${
                 activeTab === 'exams_list' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xs font-bold' : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Jadwalka Imtixaanaadka
-            </button>
+            </button>)}
           </div>
         </div>
       </div>
@@ -526,9 +536,10 @@ export const ExamsModule: React.FC = () => {
                 onChange={(e) => setSelectedSubjectId(e.target.value)}
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-800 dark:text-slate-100 font-bold"
               >
-                {availableSubjects.map((s) => (
+                {subjectsForClass.length === 0 && <option value="">Fasalkan maaddo looma diiwaangelin</option>}
+                {subjectsForClass.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.nameSomali} ({s.code})
+                    {s.nameSomali} · {s.nameArabic}
                   </option>
                 ))}
               </select>
@@ -800,7 +811,7 @@ export const ExamsModule: React.FC = () => {
       )}
 
       {/* TAB 3: PRINTABLE REPORT CARDS */}
-      {activeTab === 'report_cards' && (
+      {activeTab === 'report_cards' && !isTeacher && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
             <div>
@@ -911,7 +922,7 @@ export const ExamsModule: React.FC = () => {
       )}
 
       {/* TAB 3B: OFFICIAL EXAM CERTIFICATES (SHAHAADO IMTIXAAN) */}
-      {activeTab === 'exam_certificates' && (
+      {activeTab === 'exam_certificates' && !isTeacher && (
         <div className="space-y-4">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
             <div className="flex items-center gap-3">
@@ -1034,7 +1045,7 @@ export const ExamsModule: React.FC = () => {
       )}
 
       {/* TAB 4: EXAMINATIONS LIST & ADMIN CRUD */}
-      {activeTab === 'exams_list' && (
+      {activeTab === 'exams_list' && !isTeacher && (
         <div className="space-y-4">
           <div className="flex justify-between items-center bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
             <span className="text-xs text-slate-500 dark:text-slate-400">

@@ -458,9 +458,9 @@ export const DEFAULT_RBAC_POLICIES: RbacPermissionPolicy[] = [
   },
   {
     role: 'Teacher',
-    modules: ['dashboard', 'classes', 'attendance', 'exams', 'timetable', 'hr', 'messaging', 'support'],
+    modules: ['dashboard', 'attendance', 'exams'],
     actions: ['read', 'update'],
-    description: 'Macallinka — Fasallada u xilsaaran, xaadirinta ardayda, gelinta dhibcaha, jadwalka iyo codsiga fasaxa.',
+    description: 'Macallinka — xaadirinta ardayda iyo gelinta natiijada oo kaliya.',
   },
   {
     role: 'Institute',

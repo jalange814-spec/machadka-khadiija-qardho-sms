@@ -65,16 +65,8 @@ export const ROLE_ALLOWED_MODULES: Record<UserRole, string[]> = {
     'reports',
     'support',
   ],
-  Teacher: [
-    'dashboard',
-    'classes',
-    'attendance',
-    'exams',
-    'timetable',
-    'hr',
-    'messaging',
-    'support',
-  ],
+  // Teachers: their own dashboard, student attendance and entering results. Nothing else.
+  Teacher: ['dashboard', 'attendance', 'exams'],
   'HR Manager': [
     'dashboard',
     'teachers',
@@ -110,6 +102,8 @@ export function canAccessModule(
   policies?: RbacPermissionPolicy[]
 ): boolean {
   if (role === 'Super Admin') return true;
+  // Hard limit: no policy or per-user permission can widen a teacher's access.
+  if (role === 'Teacher' && !ROLE_ALLOWED_MODULES.Teacher.includes(moduleId)) return false;
   if (Array.isArray(userPermissions) && userPermissions.length > 0) {
     return userPermissions.includes(moduleId);
   }

@@ -42,12 +42,22 @@ export const AttendanceModule: React.FC = () => {
     currentUser,
     navigationIntent,
     clearNavigationIntent,
+    focusedRecordIntent,
+    setFocusedRecordIntent,
   } = useApp();
 
   const canAccessStaffAttendance = STAFF_ATTENDANCE_ALLOWED_ROLES.includes(currentRole);
 
   const [activeTab, setActiveTab] = useState<'students' | 'staff'>('students');
   const [selectedClassId, setSelectedClassId] = useState<string>(classes[0]?.id || 'CLS-1A');
+
+  // Opened from a class on the teacher dashboard: jump straight to that class.
+  useEffect(() => {
+    if (focusedRecordIntent?.type !== 'class') return;
+    setSelectedClassId(focusedRecordIntent.id);
+    setActiveTab('students');
+    setFocusedRecordIntent(null);
+  }, [focusedRecordIntent, setFocusedRecordIntent]);
   const [selectedDate, setSelectedDate] = useState<string>(
     new Date().toISOString().substring(0, 10)
   );

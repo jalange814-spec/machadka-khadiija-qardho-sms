@@ -91,32 +91,32 @@ const ACCOUNT_ADMIN_ROLES: UserRole[] = ['Super Admin', 'Administrator'];
 const STAFF_ATTENDANCE_ROLES: UserRole[] = ['Super Admin', 'Administrator', 'Academic Manager', 'HR Manager'];
 const EXAM_CARD_ROLES: UserRole[] = ['Super Admin', 'Administrator', 'Academic Manager'];
 
-async function getTeacherAssignedScope(teacherId: string | undefined) {
-  const classIds = new Set<string>();
-  const subjectIds = new Set<string>();
-  if (!teacherId) return { classIds, subjectIds };
-
+// The school's rule: every teacher takes attendance and enters results for every
+// class, so a teacher's scope is all classes and all subjects.
+async function getTeacherAssignedScope(_teacherId: string | undefined) {
   const classes = await getKv<SchoolClass[]>('classes', []);
   const subjects = await getKv<Subject[]>('subjects', []);
-  const timetable = await getKv<TimetableSlot[]>('timetable', []);
+  return {
+    classIds: new Set(classes.map((c) => c.id)),
+    subjectIds: new Set(subjects.map((s) => s.id)),
+  };
+}
 
-  classes.forEach((c) => {
-    if (c.classTeacherId === teacherId) classIds.add(c.id);
-  });
-  subjects.forEach((s) => {
-    if (s.teacherId === teacherId) {
-      subjectIds.add(s.id);
-      if (s.classId) classIds.add(s.classId);
+/** Teachers may only take attendance and enter results; this blocks them from anything else. */
+function blockTeachers(moduleName: string) {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+    if (req.authUser?.role === 'Teacher') {
+      await recordUnauthorizedAccess(
+        req,
+        moduleName,
+        req.originalUrl,
+        `Macallinka ${req.authUser.username} wuxuu isku dayay ${req.method} ${req.originalUrl}.`
+      );
+      res.status(403).json({ error: 'Forbidden: Macallinku wuxuu geli karaa xaadiriska iyo natiijada oo kaliya.' });
+      return;
     }
-  });
-  timetable.forEach((t) => {
-    if (t.teacherId === teacherId) {
-      classIds.add(t.classId);
-      subjectIds.add(t.subjectId);
-    }
-  });
-
-  return { classIds, subjectIds };
+    next();
+  };
 }
 
 function getClientIp(req: Request): string {
@@ -943,13 +943,15 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
       settings,
       classes: scopedClasses,
       subjects: scopedSubjects,
-      teachers: teachers.map((t) => ({
-        id: t.id,
-        fullName: t.fullName,
-        arabicName: t.arabicName,
-        specialization: t.specialization,
-        status: t.status,
-      })),
+      teachers: teachers
+        .filter((t) => t.id === user.linkedTeacherId)
+        .map((t) => ({
+          id: t.id,
+          fullName: t.fullName,
+          arabicName: t.arabicName,
+          specialization: t.specialization,
+          status: t.status,
+        })),
       students: scopedStudents,
       attendance: attendance.filter((a) => scopedStudentIds.has(a.studentId)),
       exams,
@@ -960,15 +962,11 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
       incomes: [],
       expenses: [],
       staff: [],
-      leaveRequests: leaveRequests.filter((lr) => lr.staffId === user.linkedTeacherId),
-      payroll: payroll.filter((pr) => pr.staffId === user.linkedTeacherId),
-      timetable: timetable.filter((t) => t.teacherId === user.linkedTeacherId || assignedClassIds.has(t.classId)),
-      announcements: announcements.filter((a) => a.targetAudience === 'All' || a.targetAudience === 'Teachers' || a.targetAudience === 'Staff'),
-      tickets: tickets.filter(
-        (t) =>
-          t.requesterEmail.toLowerCase() === user.email.toLowerCase() ||
-          t.requesterName.toLowerCase() === user.fullName.toLowerCase()
-      ),
+      leaveRequests: [],
+      payroll: [],
+      timetable: [],
+      announcements: [],
+      tickets: [],
       auditLogs: [],
       userAccounts: [],
       staffAttendance: [],
@@ -1822,7 +1820,7 @@ app.post('/api/auth/change-password', requireAuth, handleChangePassword);
 // ============================================================
 // STUDENT PORTAL READ-ONLY ENDPOINTS & ACTIVITY AUDIT LOGGING
 // ============================================================
-app.get('/api/student-portal/:id/id-card', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/student-portal/:id/id-card', requireAuth, blockTeachers('Student Portal'), async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   if (!await assertStudentOrAdminOwnership(req, res, id, 'Student Portal')) return;
 
@@ -1861,7 +1859,7 @@ app.get('/api/student-portal/:id/id-card', requireAuth, async (req: Authenticate
   });
 });
 
-app.get('/api/student-portal/:id/:section', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/student-portal/:id/:section', requireAuth, blockTeachers('Student Portal'), async (req: AuthenticatedRequest, res: Response) => {
   const { id, section } = req.params;
   if (!await assertStudentOrAdminOwnership(req, res, id, 'Student Portal')) return;
 
@@ -1945,7 +1943,7 @@ app.get('/api/student-portal/:id/:section', requireAuth, async (req: Authenticat
   });
 });
 
-app.post('/api/student-portal/:id/activity', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/student-portal/:id/activity', requireAuth, blockTeachers('Student Portal'), async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   if (!await assertStudentOrAdminOwnership(req, res, id, 'Student Portal')) return;
   const actor = req.authUser!;
@@ -2613,7 +2611,7 @@ const STATE_KEY_WRITE_ROLES: Record<string, UserRole[]> = {
   tickets: ['Super Admin', 'Administrator', 'Academic Manager', 'Accountant', 'HR Manager', 'Receptionist'],
 };
 
-app.post('/api/leave-requests', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/leave-requests', requireAuth, blockTeachers('HR & Payroll'), async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   if (['Student', 'Parent', 'Institute'].includes(actor.role)) {
     await recordUnauthorizedAccess(req, 'HR & Payroll', 'POST /api/leave-requests', `${actor.username} (${actor.role}) tried requesting leave.`);
@@ -2678,7 +2676,21 @@ app.put(
     }
 
     // Embedded images (teacher/staff photos, school logo) go to Object Storage.
-    const data = await externalizeImages(req.body?.data);
+    let data = await externalizeImages(req.body?.data);
+    if (actor.role === 'Teacher' && (key === 'attendance' || key === 'marks')) {
+      if (!Array.isArray(data)) {
+        res.status(400).json({ error: 'Xogta la soo diray waa khalad.' });
+        return;
+      }
+      const { classIds } = await getTeacherAssignedScope(actor.linkedTeacherId);
+      const visibleRows = await db
+        .prepare('SELECT id, classId FROM students WHERE isDeleted = 0')
+        .all() as unknown as { id: string; classId: string }[];
+      const visible = new Set(visibleRows.filter((r) => classIds.has(r.classId)).map((r) => r.id));
+      const incoming = (data as { studentId?: string }[]).filter((r) => r && visible.has(String(r.studentId)));
+      const existing = await getKv<{ studentId?: string }[]>(key, []);
+      data = [...existing.filter((r) => !visible.has(String(r.studentId))), ...incoming];
+    }
     await setKv(key, data);
     if (key === 'teachers' && Array.isArray(data)) {
       await syncTeacherUserAccounts(data as Teacher[]);
@@ -2714,7 +2726,7 @@ app.post('/api/realtime/tickets', requireAuth, async (_req: AuthenticatedRequest
 });
 
 // Student/Parent permitted endpoint to submit or reply to Support Tickets only
-app.post('/api/tickets', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/tickets', requireAuth, blockTeachers('Support Desk'), async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   const body = req.body || {};
   const tickets = await getKv<SupportTicket[]>('tickets', []);
@@ -2756,7 +2768,7 @@ app.post('/api/tickets', requireAuth, async (req: AuthenticatedRequest, res: Res
   res.status(201).json(newTicket);
 });
 
-app.post('/api/tickets/:id/reply', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/tickets/:id/reply', requireAuth, blockTeachers('Support Desk'), async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   const { id } = req.params;
   const tickets = await getKv<SupportTicket[]>('tickets', []);
@@ -2914,7 +2926,7 @@ function getAllowedSearchCategories(role: UserRole): Exclude<SearchCategory, 'al
   }
 }
 
-app.get('/api/search', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/search', requireAuth, blockTeachers('Global Search'), async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   if (actor.role === 'Student' || actor.role === 'Parent') {
     await recordUnauthorizedAccess(

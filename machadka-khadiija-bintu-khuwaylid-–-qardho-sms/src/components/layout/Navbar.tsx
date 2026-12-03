@@ -166,7 +166,7 @@ export const Navbar: React.FC = () => {
 
         {/* Center Zone: Global Search Bar (Hidden for Students/Parents) */}
         <div className="flex items-center justify-end md:justify-center md:flex-1 md:max-w-md">
-          {!isStudentOrParent && <GlobalSearchBar />}
+          {!isStudentOrParent && currentRole !== 'Teacher' && <GlobalSearchBar />}
         </div>
 
         {/* Right Zone: Academic Year, Notifications, Theme & Profile Menu */}

@@ -8,6 +8,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
 import { DashboardModule } from './components/modules/DashboardModule';
+import { TeacherDashboardModule } from './components/modules/TeacherDashboardModule';
 import { StudentsModule } from './components/modules/StudentsModule';
 import { ClassesModule } from './components/modules/ClassesModule';
 import { TeachersModule } from './components/modules/TeachersModule';
@@ -154,7 +155,7 @@ const AppContent: React.FC = () => {
               </button>
             </div>
           )}
-          {resolvedModule === 'dashboard' && <DashboardModule />}
+          {resolvedModule === 'dashboard' && (currentRole === 'Teacher' ? <TeacherDashboardModule /> : <DashboardModule />)}
           {resolvedModule === 'students' && <StudentsModule />}
           {resolvedModule === 'student_portal' && <StudentPortalModule />}
           {resolvedModule === 'classes' && <ClassesModule />}
