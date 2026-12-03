@@ -209,7 +209,7 @@ export const NAVIGATION_GROUPS: NavParentGroup[] = [
         module: 'student_portal',
         tab: 'timetable',
         icon: Clock,
-        isVisible: (r) => canAccessModule(r, 'student_portal'),
+        isVisible: (r) => r !== 'Student' && canAccessModule(r, 'student_portal'),
       },
       {
         key: 'portal_security',

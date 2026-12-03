@@ -119,6 +119,23 @@ function blockTeachers(moduleName: string) {
   };
 }
 
+/** Students only see their own portal; this blocks them from the help desk. */
+function blockStudents(moduleName: string) {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+    if (req.authUser?.role === 'Student') {
+      await recordUnauthorizedAccess(
+        req,
+        moduleName,
+        req.originalUrl,
+        `Ardayga ${req.authUser.username} wuxuu isku dayay ${req.method} ${req.originalUrl}.`
+      );
+      res.status(403).json({ error: 'Forbidden: Ardaygu wuxuu geli karaa bogga ardayga oo kaliya.' });
+      return;
+    }
+    next();
+  };
+}
+
 function getClientIp(req: Request): string {
   const fwd = req.headers['x-forwarded-for'];
   if (typeof fwd === 'string' && fwd.trim()) {
@@ -2726,7 +2743,7 @@ app.post('/api/realtime/tickets', requireAuth, async (_req: AuthenticatedRequest
 });
 
 // Student/Parent permitted endpoint to submit or reply to Support Tickets only
-app.post('/api/tickets', requireAuth, blockTeachers('Support Desk'), async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/tickets', requireAuth, blockTeachers('Support Desk'), blockStudents('Support Desk'), async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   const body = req.body || {};
   const tickets = await getKv<SupportTicket[]>('tickets', []);
@@ -2768,7 +2785,7 @@ app.post('/api/tickets', requireAuth, blockTeachers('Support Desk'), async (req:
   res.status(201).json(newTicket);
 });
 
-app.post('/api/tickets/:id/reply', requireAuth, blockTeachers('Support Desk'), async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/tickets/:id/reply', requireAuth, blockTeachers('Support Desk'), blockStudents('Support Desk'), async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   const { id } = req.params;
   const tickets = await getKv<SupportTicket[]>('tickets', []);

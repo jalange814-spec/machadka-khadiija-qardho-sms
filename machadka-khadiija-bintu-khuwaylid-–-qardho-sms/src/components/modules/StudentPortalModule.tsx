@@ -108,7 +108,7 @@ export const StudentPortalModule: React.FC = () => {
     if (navigationIntent?.module !== 'student_portal') return;
     const t = navigationIntent.tab as PortalTab | undefined;
     if (t && ['overview', 'exams', 'attendance', 'fees', 'announcements', 'timetable', 'security'].includes(t)) {
-      if (t === 'security' && currentRole !== 'Student') {
+      if ((t === 'security' && currentRole !== 'Student') || (t === 'timetable' && currentRole === 'Student')) {
         setActiveTab('overview');
       } else {
         setActiveTab(t);
@@ -390,7 +390,8 @@ export const StudentPortalModule: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Student Portal Header Bar (View Only) */}
+      {/* Student Portal Header Bar (View Only); students don't see it */}
+      {currentRole !== 'Student' && (
       <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xs">
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1">
@@ -482,6 +483,7 @@ export const StudentPortalModule: React.FC = () => {
           )}
         </div>
       </div>
+      )}
 
       {/* Student Identity & Account Card (View Only) */}
       <div className="bg-gradient-to-r from-[#005A51] via-[#007A6E] to-[#005A51] text-white rounded-xl p-5 shadow-sm border border-teal-700/60 flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
@@ -619,16 +621,18 @@ export const StudentPortalModule: React.FC = () => {
           <Bell className="w-3.5 h-3.5" />
           Ogeysiisyada ({studentAnnouncements.length})
         </button>
-        <button
-          onClick={() => handleTabChange('timetable')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-            activeTab === 'timetable'
-              ? 'bg-[#005A51] text-white'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          Jadwalka Casharrada ({studentTimetable.length})
-        </button>
+        {currentRole !== 'Student' && (
+          <button
+            onClick={() => handleTabChange('timetable')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+              activeTab === 'timetable'
+                ? 'bg-[#005A51] text-white'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            Jadwalka Casharrada ({studentTimetable.length})
+          </button>
+        )}
         {currentRole === 'Student' && (
           <button
             onClick={() => handleTabChange('security')}
@@ -1148,7 +1152,7 @@ export const StudentPortalModule: React.FC = () => {
       )}
 
       {/* TAB 6: TIMETABLE */}
-      {activeTab === 'timetable' && (
+      {activeTab === 'timetable' && currentRole !== 'Student' && (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 text-xs">
           <div className="flex justify-between items-center pb-3 border-b border-slate-100 dark:border-slate-800">
             <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
