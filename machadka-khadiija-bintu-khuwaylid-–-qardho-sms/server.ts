@@ -119,17 +119,17 @@ function blockTeachers(moduleName: string) {
   };
 }
 
-/** Students only see their own portal; this blocks them from the help desk. */
+/** Students and parents only see the student portal; this blocks them from the help desk. */
 function blockStudents(moduleName: string) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
-    if (req.authUser?.role === 'Student') {
+    if (req.authUser?.role === 'Student' || req.authUser?.role === 'Parent') {
       await recordUnauthorizedAccess(
         req,
         moduleName,
         req.originalUrl,
-        `Ardayga ${req.authUser.username} wuxuu isku dayay ${req.method} ${req.originalUrl}.`
+        `Akoonka ${req.authUser.username} wuxuu isku dayay ${req.method} ${req.originalUrl}.`
       );
-      res.status(403).json({ error: 'Forbidden: Ardaygu wuxuu geli karaa bogga ardayga oo kaliya.' });
+      res.status(403).json({ error: 'Forbidden: Bogga ardayga oo kaliya ayaa laguu oggol yahay.' });
       return;
     }
     next();

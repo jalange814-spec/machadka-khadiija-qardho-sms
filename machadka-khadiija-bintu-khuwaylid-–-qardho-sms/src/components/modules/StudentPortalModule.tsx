@@ -108,7 +108,7 @@ export const StudentPortalModule: React.FC = () => {
     if (navigationIntent?.module !== 'student_portal') return;
     const t = navigationIntent.tab as PortalTab | undefined;
     if (t && ['overview', 'exams', 'attendance', 'fees', 'announcements', 'timetable', 'security'].includes(t)) {
-      if ((t === 'security' && currentRole !== 'Student') || (t === 'timetable' && currentRole === 'Student')) {
+      if ((t === 'security' && currentRole !== 'Student') || (t === 'timetable' && isStudentOrParent)) {
         setActiveTab('overview');
       } else {
         setActiveTab(t);
@@ -390,17 +390,13 @@ export const StudentPortalModule: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Student Portal Header Bar (View Only); students don't see it */}
-      {currentRole !== 'Student' && (
+      {/* Student Portal Header Bar (View Only); students and parents don't see it */}
+      {!isStudentOrParent && (
       <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xs">
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <span className="text-[10px] font-bold uppercase tracking-wider bg-teal-50 dark:bg-teal-950/60 text-[#005A51] dark:text-teal-300 border border-teal-200 dark:border-teal-800 px-2 py-0.5 rounded-full">
-              {currentRole === 'Parent'
-                ? 'Akoonka Waalidka (View Only)'
-                : isStudentOrParent
-                ? 'Akoonkaaga (View Only)'
-                : 'Kormeerka Maamulka'}
+              Kormeerka Maamulka
             </span>
             <span className="text-[10px] font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
               <Eye className="w-3 h-3" />
@@ -409,21 +405,10 @@ export const StudentPortalModule: React.FC = () => {
             <span className="text-xs text-slate-400 font-mono-numbers">{settings.academicYear}</span>
           </div>
           <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
-            <span>
-              {currentRole === 'Parent'
-                ? 'Bogga Waalidka (Parent Portal)'
-                : 'Bogga Ardayga (Student Portal)'}
-            </span>
-            {isStudentOrParent && (
-              <span className="text-xs text-emerald-600 dark:text-emerald-400 font-normal">
-                (Akoonka: <strong>{currentUser?.fullName || currentStudent.fullName}</strong>)
-              </span>
-            )}
+            <span>Bogga Ardayga (Student Portal)</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {currentRole === 'Parent'
-              ? `Waxaad eegaysaa xogta ubadkaaga: ${currentStudent.fullName} (Eegis kaliya)`
-              : 'Eeg xogtaada shakhsiga ah, kaarka aqoonsiga & muddada joogitaanka, imtixaannada, xaadirinta, biilasha, iyo ogeysiisyada.'}
+            Eeg xogta ardayga: kaarka aqoonsiga & muddada joogitaanka, imtixaannada, xaadirinta, biilasha, iyo ogeysiisyada.
           </p>
         </div>
 
@@ -458,19 +443,6 @@ export const StudentPortalModule: React.FC = () => {
             </>
           ) : (
             <>
-              {currentRole === 'Parent' && parentChildren.length > 1 && (
-                <select
-                  value={currentStudent.id}
-                  onChange={(e) => setActiveStudentPortalId(e.target.value)}
-                  className="bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200"
-                >
-                  {parentChildren.map((child) => (
-                    <option key={child.id} value={child.id}>
-                      {child.fullName} ({child.id})
-                    </option>
-                  ))}
-                </select>
-              )}
               <button
                 onClick={() => logoutAccount()}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer"
@@ -568,6 +540,27 @@ export const StudentPortalModule: React.FC = () => {
         </div>
       </div>
 
+      {/* Parents with several children pick which child to view */}
+      {currentRole === 'Parent' && parentChildren.length > 1 && (
+        <div className="flex items-center gap-2">
+          <label htmlFor="parent-child-select" className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+            Ilmaha:
+          </label>
+          <select
+            id="parent-child-select"
+            value={currentStudent.id}
+            onChange={(e) => setActiveStudentPortalId(e.target.value)}
+            className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200"
+          >
+            {parentChildren.map((child) => (
+              <option key={child.id} value={child.id}>
+                {child.fullName} ({child.id})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* Portal Module Tabs */}
       <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap border-b border-slate-200 dark:border-slate-800 pb-2">
         <button
@@ -621,7 +614,7 @@ export const StudentPortalModule: React.FC = () => {
           <Bell className="w-3.5 h-3.5" />
           Ogeysiisyada ({studentAnnouncements.length})
         </button>
-        {currentRole !== 'Student' && (
+        {!isStudentOrParent && (
           <button
             onClick={() => handleTabChange('timetable')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
@@ -1152,7 +1145,7 @@ export const StudentPortalModule: React.FC = () => {
       )}
 
       {/* TAB 6: TIMETABLE */}
-      {activeTab === 'timetable' && currentRole !== 'Student' && (
+      {activeTab === 'timetable' && !isStudentOrParent && (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 text-xs">
           <div className="flex justify-between items-center pb-3 border-b border-slate-100 dark:border-slate-800">
             <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">

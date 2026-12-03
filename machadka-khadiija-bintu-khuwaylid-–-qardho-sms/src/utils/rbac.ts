@@ -91,9 +91,9 @@ export const ROLE_ALLOWED_MODULES: Record<UserRole, string[]> = {
     'messaging',
     'support',
   ],
-  // Students: only their own portal (no help desk, FAQ or messages).
+  // Students and parents: only the student portal (no help desk, FAQ or messages).
   Student: ['student_portal'],
-  Parent: ['student_portal', 'messaging', 'support'],
+  Parent: ['student_portal'],
 };
 
 export function canAccessModule(
@@ -105,7 +105,7 @@ export function canAccessModule(
   if (role === 'Super Admin') return true;
   // Hard limit: no policy or per-user permission can widen a teacher's access.
   if (role === 'Teacher' && !ROLE_ALLOWED_MODULES.Teacher.includes(moduleId)) return false;
-  if (role === 'Student' && !ROLE_ALLOWED_MODULES.Student.includes(moduleId)) return false;
+  if ((role === 'Student' || role === 'Parent') && !ROLE_ALLOWED_MODULES[role].includes(moduleId)) return false;
   if (Array.isArray(userPermissions) && userPermissions.length > 0) {
     return userPermissions.includes(moduleId);
   }
