@@ -667,8 +667,10 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
   }
   loginAttempts.delete(attemptKey);
 
-  // Password-ka daciifka ah (tusaale "admin") -> waa in la beddelaa marka uu galo
-  if (passwordPolicyError(cleanPass, userRow.username)) {
+  // Password-ka daciifka ah (tusaale "admin") -> waa in la beddelaa marka uu galo.
+  // Ardayda: 6-da tiro ee dugsigu siiyay waa la oggol yahay (lama qasbo beddel).
+  const isStudentPin = userRow.role === 'Student' && /^\d{6}$/.test(cleanPass);
+  if (!isStudentPin && passwordPolicyError(cleanPass, userRow.username)) {
     await db.prepare('UPDATE user_accounts SET mustChangePassword = 1 WHERE id = ?').run(userRow.id);
   }
 
