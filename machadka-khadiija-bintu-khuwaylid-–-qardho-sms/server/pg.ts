@@ -68,7 +68,7 @@ const COLUMN_NAMES = [
   'isDeleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt',
   // user_accounts
   'passwordHash', 'linkedTeacherId', 'linkedStaffId', 'linkedStudentId', 'linkedStudentIds',
-  'tokenVersion', 'lastLoginAt', 'mustChangePassword',
+  'tokenVersion', 'lastLoginAt', 'mustChangePassword', 'tempPasswordEnc',
   // audit_logs
   'studentId', 'ipAddress',
   // staff_attendance

@@ -30,6 +30,7 @@ import {
   KeyRound,
   Sun,
   Sunset,
+  Moon,
   FileSpreadsheet,
   RotateCcw,
   ShieldCheck,
@@ -54,6 +55,7 @@ export const StudentsModule: React.FC = () => {
     searchTerm,
     setSearchTerm,
     currentRole,
+    currentUser,
     focusedRecordIntent,
     setFocusedRecordIntent,
     navigationIntent,
@@ -64,11 +66,14 @@ export const StudentsModule: React.FC = () => {
     currentRole === 'Super Admin' ||
     currentRole === 'Administrator' ||
     currentRole === 'Academic Manager' ||
-    currentRole === 'Receptionist';
+    currentRole === 'Receptionist' ||
+    (Array.isArray(currentUser?.permissions) && currentUser!.permissions!.includes('students:create'));
+  const canResetStudentPassword = currentRole === 'Super Admin' || currentRole === 'Administrator';
   const canEditStudent =
     currentRole === 'Super Admin' ||
     currentRole === 'Administrator' ||
-    currentRole === 'Academic Manager';
+    currentRole === 'Academic Manager' ||
+    (Array.isArray(currentUser?.permissions) && currentUser!.permissions!.includes('students:edit'));
   const canDropStudent =
     currentRole === 'Super Admin' ||
     currentRole === 'Administrator' ||
@@ -366,9 +371,10 @@ export const StudentsModule: React.FC = () => {
             onChange={(e) => setSelectedShift(e.target.value as 'all' | StudyShift)}
             className="flex-1 lg:flex-initial bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-2 sm:py-1.5 text-slate-800 dark:text-slate-100 font-medium focus:outline-hidden focus:ring-1 focus:ring-[#005A51]"
           >
-            <option value="all">Subax & Galab</option>
+            <option value="all">Dhammaan xilliyada</option>
             <option value="Subax">Subax (Morning)</option>
             <option value="Galab">Galab (Afternoon)</option>
+            <option value="Habeen">Habeenlay (Night)</option>
           </select>
         </div>
 
@@ -474,6 +480,8 @@ export const StudentsModule: React.FC = () => {
                         >
                           {(s.shift || cls?.shift || 'Subax') === 'Subax' ? (
                             <Sun className="w-2.5 h-2.5" />
+                          ) : (s.shift || cls?.shift) === 'Habeen' ? (
+                            <Moon className="w-2.5 h-2.5" />
                           ) : (
                             <Sunset className="w-2.5 h-2.5" />
                           )}
@@ -553,6 +561,7 @@ export const StudentsModule: React.FC = () => {
                               >
                                 <Edit className="w-3.5 h-3.5" />
                               </button>
+                              {canResetStudentPassword && (
                               <button
                                 onClick={() => handleResetStudentPassword(s)}
                                 title="Dib u deji Furaha Ardayga (Reset Password)"
@@ -560,6 +569,7 @@ export const StudentsModule: React.FC = () => {
                               >
                                 <RotateCcw className="w-3.5 h-3.5" />
                               </button>
+                              )}
                             </>
                           )}
                           {/* Restore if Withdrawn / Dropped / Suspended */}
@@ -704,6 +714,7 @@ export const StudentsModule: React.FC = () => {
                         <Edit className="w-3.5 h-3.5" />
                         Edit
                       </button>
+                      {canResetStudentPassword && (
                       <button
                         onClick={() => handleResetStudentPassword(liveViewingStudent)}
                         className="px-2.5 py-1.5 bg-indigo-500/80 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1"
@@ -711,6 +722,7 @@ export const StudentsModule: React.FC = () => {
                         <RotateCcw className="w-3.5 h-3.5" />
                         Reset PW
                       </button>
+                      )}
                     </>
                   )}
                   {canDropStudent && (liveViewingStudent.status === 'Withdrawn' || liveViewingStudent.status === 'Dropped' || liveViewingStudent.status === 'Suspended') && (
@@ -1179,9 +1191,9 @@ export const StudentsModule: React.FC = () => {
                 {/* Shift Selector (Subax / Galab) */}
                 <div className="col-span-2">
                   <label className="block text-slate-600 font-semibold mb-1.5">
-                    Xilliga Waxbarashada (Subax / Galab): *
+                    Xilliga Waxbarashada (Subax / Galab / Habeen): *
                   </label>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-3 gap-2.5">
                     <button
                       type="button"
                       onClick={() => handleShiftSelectInForm('Subax')}
@@ -1205,6 +1217,18 @@ export const StudentsModule: React.FC = () => {
                     >
                       <Sunset className="w-4 h-4 text-indigo-500" />
                       <span>Galab (Afternoon)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleShiftSelectInForm('Habeen')}
+                      className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg border text-xs font-bold transition-all ${
+                        formData.shift === 'Habeen'
+                          ? 'bg-slate-800 border-slate-900 text-white ring-2 ring-slate-500/30 shadow-2xs'
+                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Moon className="w-4 h-4 text-slate-400" />
+                      <span>Habeenlay (Night)</span>
                     </button>
                   </div>
                 </div>

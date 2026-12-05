@@ -96,6 +96,22 @@ export const ROLE_ALLOWED_MODULES: Record<UserRole, string[]> = {
   Parent: ['student_portal'],
 };
 
+/** Rukhsad gaar ah: qof aan doorkiisu lahayn, wuxuu diiwaangelin karaa arday cusub. */
+export const STUDENT_CREATE_PERMISSION = 'students:create';
+
+/** Awoodaha uu Super Admin-ku siin karo macallin (ama door kale oo aan lahayn). */
+export const GRANTABLE_PERMISSIONS: { id: string; label: string; hint: string }[] = [
+  { id: 'students:create', label: 'Diiwaangelin arday cusub', hint: 'Wuxuu ku dari karaa arday (mid mid ama Excel).' },
+  { id: 'students:edit', label: 'Wax ka beddel xogta ardayda', hint: 'Magaca, fasalka, waalidka iyo taleefanka. Tirtirid ma leh.' },
+  { id: 'students:view_all', label: 'Arag dhammaan ardayda', hint: 'Ardayda fasal kasta, ma aha kuwa fasalladiisa oo kaliya.' },
+];
+export const STUDENT_GRANTS = GRANTABLE_PERMISSIONS.map((g) => g.id);
+
+export function hasStudentCreatePermission(role: UserRole, userPermissions?: string[]): boolean {
+  if (['Super Admin', 'Administrator', 'Academic Manager', 'Receptionist'].includes(role)) return true;
+  return Array.isArray(userPermissions) && userPermissions.includes(STUDENT_CREATE_PERMISSION);
+}
+
 export function canAccessModule(
   role: UserRole,
   moduleId: string,
@@ -103,11 +119,17 @@ export function canAccessModule(
   policies?: RbacPermissionPolicy[]
 ): boolean {
   if (role === 'Super Admin') return true;
-  // Hard limit: no policy or per-user permission can widen a teacher's access.
+  const perms = Array.isArray(userPermissions) ? userPermissions : [];
+  // Rukhsado dheeri ah (sida 'students:create') ma beddelaan liiska qaybaha ee doorka.
+  // Waa ka reeban tahay xadka adag ee macallinka: Super Admin ayaa si gaar ah u bixiya.
+  const extras = perms.filter((p) => p.includes(':'));
+  if (moduleId === 'students' && extras.some((p) => STUDENT_GRANTS.includes(p))) return true;
+  // Hard limit: no policy or per-user module override can widen a teacher's access.
   if (role === 'Teacher' && !ROLE_ALLOWED_MODULES.Teacher.includes(moduleId)) return false;
   if ((role === 'Student' || role === 'Parent') && !ROLE_ALLOWED_MODULES[role].includes(moduleId)) return false;
-  if (Array.isArray(userPermissions) && userPermissions.length > 0) {
-    return userPermissions.includes(moduleId);
+  const moduleOverrides = perms.filter((p) => !p.includes(':'));
+  if (moduleOverrides.length > 0) {
+    return moduleOverrides.includes(moduleId);
   }
   if (Array.isArray(policies) && policies.length > 0) {
     const policy = policies.find((p) => p.role === role);

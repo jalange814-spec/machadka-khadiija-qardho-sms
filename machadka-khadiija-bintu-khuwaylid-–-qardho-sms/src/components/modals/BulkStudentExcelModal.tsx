@@ -18,6 +18,7 @@ import {
   BookOpen,
   Sun,
   Sunset,
+  Moon,
   Trash2,
   Users,
   ChevronDown,
@@ -473,7 +474,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
                 <label className="block text-slate-600 dark:text-slate-300 font-medium mb-1">
                   Xilliga Waxbarashada:
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => handleShiftSwitch('Subax')}
@@ -497,6 +498,18 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
                   >
                     <Sunset className="w-3.5 h-3.5 text-indigo-500" />
                     <span>Galab (Afternoon)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleShiftSwitch('Habeen')}
+                    className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg border font-bold transition-all ${
+                      selectedShift === 'Habeen'
+                        ? 'bg-slate-800 border-slate-900 text-white ring-2 ring-slate-500/30'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <Moon className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Habeenlay (Night)</span>
                   </button>
                 </div>
               </div>

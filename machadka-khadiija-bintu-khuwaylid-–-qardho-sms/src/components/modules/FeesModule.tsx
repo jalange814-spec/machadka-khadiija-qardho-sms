@@ -959,6 +959,7 @@ export const FeesModule: React.FC = () => {
                       { l: 'Dhammaan', f: () => classes.map((c) => c.id) },
                       { l: 'Subax', f: () => classes.filter((c) => (c.shift || 'Subax') === 'Subax').map((c) => c.id) },
                       { l: 'Galab', f: () => classes.filter((c) => c.shift === 'Galab').map((c) => c.id) },
+                      { l: 'Habeen', f: () => classes.filter((c) => c.shift === 'Habeen').map((c) => c.id) },
                       { l: 'Ka saar', f: () => [] as string[] },
                     ].map((q) => (
                       <button
@@ -995,7 +996,7 @@ export const FeesModule: React.FC = () => {
                               <span className={`w-3 h-3 rounded-sm border flex items-center justify-center ${on ? 'bg-white border-white' : 'border-slate-400'}`}>
                                 {on && <span className="w-1.5 h-1.5 rounded-[1px] bg-[#005A51]" />}
                               </span>
-                              {(c.shift || 'Subax') === 'Galab' ? 'Galab' : 'Subax'}
+                              {c.shift === 'Habeen' ? 'Habeen' : c.shift === 'Galab' ? 'Galab' : 'Subax'}
                               <span className="font-mono-numbers opacity-75">({n})</span>
                             </button>
                           );

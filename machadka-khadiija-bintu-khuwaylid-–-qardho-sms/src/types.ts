@@ -16,7 +16,7 @@ export type UserRole =
   | 'Institute';
 
 export type Gender = 'Male' | 'Female';
-export type StudyShift = 'Subax' | 'Galab';
+export type StudyShift = 'Subax' | 'Galab' | 'Habeen';
 
 export interface Student {
   id: string; // e.g. STU-2026-001

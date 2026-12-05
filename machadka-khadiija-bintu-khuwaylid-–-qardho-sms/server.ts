@@ -33,6 +33,9 @@ import {
   signAuthToken,
   verifyAuthToken,
   revokeAuthToken,
+  sealTempPassword,
+  openTempPassword,
+  generateTempPassword,
 } from './server/auth.ts';
 import {
   calculateStudentExperience,
@@ -252,6 +255,24 @@ function requireRoles(allowedRoles: UserRole[], moduleName: string) {
       return;
     }
     next();
+  };
+}
+
+/** Rukhsad gaar ah oo Super Admin-ku siiyay qofka (tusaale 'students:edit'). */
+function hasGrant(user: UserAccount | undefined, permission: string): boolean {
+  return Boolean(user && Array.isArray(user.permissions) && user.permissions.includes(permission));
+}
+
+/** Doorarka ama qofka leh rukhsadda gaarka ah (tusaale 'students:create'). */
+function requireRolesOrPermission(allowedRoles: UserRole[], permission: string, moduleName: string) {
+  const byRole = requireRoles(allowedRoles, moduleName);
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+    const user = req.authUser;
+    if (user && Array.isArray(user.permissions) && user.permissions.includes(permission)) {
+      next();
+      return;
+    }
+    await byRole(req, res, next);
   };
 }
 
@@ -942,15 +963,27 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
   // Role-isolated Teacher bootstrap (never leaks finance, staff, invoices, expenses, or unrelated classes)
   if (user.role === 'Teacher') {
     const { classIds: assignedClassIds, subjectIds: assignedSubjectIds } = await getTeacherAssignedScope(user.linkedTeacherId);
-    const scopedClasses = assignedClassIds.size > 0 ? classes.filter((c) => assignedClassIds.has(c.id)) : [];
+    // Macallinka leh rukhsadda 'students:create' wuxuu u baahan yahay dhammaan fasallada si uu arday ugu diiwaangeliyo.
+    const canCreateStudents = hasGrant(user, 'students:create') || hasGrant(user, 'students:view_all');
+    const scopedClasses = canCreateStudents
+      ? classes
+      : assignedClassIds.size > 0
+      ? classes.filter((c) => assignedClassIds.has(c.id))
+      : [];
+    const canSeeAllStudents = hasGrant(user, 'students:view_all');
+    const canEditStudents = hasGrant(user, 'students:edit');
     const scopedStudents = allStudents
-      .filter((s) => assignedClassIds.has(s.classId))
-      .map((s) => ({
-        ...s,
-        guardianPhone: '',
-        emergencyContact: '',
-        notes: undefined,
-      }));
+      .filter((s) => canSeeAllStudents || assignedClassIds.has(s.classId))
+      .map((s) =>
+        canEditStudents
+          ? s
+          : {
+              ...s,
+              guardianPhone: '',
+              emergencyContact: '',
+              notes: undefined,
+            }
+      );
     const scopedStudentIds = new Set(scopedStudents.map((s) => s.id));
     const scopedSubjects =
       assignedSubjectIds.size > 0
@@ -1152,7 +1185,7 @@ app.get('/api/students', requireAuth, async (req: AuthenticatedRequest, res: Res
     .prepare('SELECT * FROM students WHERE isDeleted = 0 ORDER BY id DESC')
     .all() as unknown as DbStudentRow[];
 
-  if (user.role === 'Teacher') {
+  if (user.role === 'Teacher' && !hasGrant(user, 'students:view_all')) {
     const { classIds } = await getTeacherAssignedScope(user.linkedTeacherId);
     rows = rows.filter((r) => classIds.has(r.classId));
   }
@@ -1185,7 +1218,7 @@ app.get('/api/students', requireAuth, async (req: AuthenticatedRequest, res: Res
   res.json(
     rows.map((r) => {
       const stu = sanitizeStudent(r, flagMap.get(r.id));
-      if (user.role === 'Teacher') {
+      if (user.role === 'Teacher' && !hasGrant(user, 'students:edit')) {
         return { ...stu, guardianPhone: '', emergencyContact: '', notes: undefined };
       }
       if (user.role === 'Institute') {
@@ -1214,7 +1247,7 @@ app.get('/api/students/:id', requireAuth, async (req: AuthenticatedRequest, res:
     return;
   }
 
-  if (user.role === 'Teacher') {
+  if (user.role === 'Teacher' && !hasGrant(user, 'students:view_all')) {
     const { classIds } = await getTeacherAssignedScope(user.linkedTeacherId);
     if (!classIds.has(row.classId)) {
       await recordUnauthorizedAccess(req, 'Students', `student:${id}`, `Teacher ${user.username} tried viewing unassigned student ${id}.`);
@@ -1229,7 +1262,7 @@ app.get('/api/students/:id', requireAuth, async (req: AuthenticatedRequest, res:
 
   const experience = calculateStudentExperience(row.admissionDate);
   const stu = sanitizeStudent(row, acc ? Boolean(acc.mustChangePassword) : undefined);
-  if (user.role === 'Teacher') {
+  if (user.role === 'Teacher' && !hasGrant(user, 'students:edit')) {
     res.json({ ...stu, guardianPhone: '', emergencyContact: '', notes: undefined, experience });
     return;
   }
@@ -1242,7 +1275,7 @@ app.get('/api/students/:id', requireAuth, async (req: AuthenticatedRequest, res:
 app.post(
   '/api/students',
   requireAuth,
-  requireRoles(['Super Admin', 'Administrator', 'Academic Manager', 'Receptionist'], 'Students'),
+  requireRolesOrPermission(['Super Admin', 'Administrator', 'Academic Manager', 'Receptionist'], 'students:create', 'Students'),
   async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     if (!body.fullName || !body.guardianPhone) {
@@ -1273,7 +1306,7 @@ app.post(
 app.post(
   '/api/students/batch',
   requireAuth,
-  requireRoles(['Super Admin', 'Administrator', 'Academic Manager', 'Receptionist'], 'Students'),
+  requireRolesOrPermission(['Super Admin', 'Administrator', 'Academic Manager', 'Receptionist'], 'students:create', 'Students'),
   async (req: AuthenticatedRequest, res: Response) => {
     const items = Array.isArray(req.body?.students) ? req.body.students : [];
     if (items.length === 0) {
@@ -1305,6 +1338,47 @@ app.post(
   }
 );
 
+const STUDENT_FIELD_LABELS: Record<string, string> = {
+  rollNumber: 'Roll No',
+  fullName: 'Magaca',
+  arabicName: 'Magaca Carabiga',
+  gender: 'Jinsiga',
+  birthDate: 'Taariikhda dhalashada',
+  classId: 'Fasalka',
+  section: 'Qaybta',
+  shift: 'Xilliga',
+  admissionDate: 'Taariikhda diiwaangelinta',
+  status: 'Xaaladda',
+  photoUrl: 'Sawirka',
+  bloodGroup: 'Dhiigga',
+  guardianName: 'Waalidka',
+  guardianPhone: 'Taleefanka waalidka',
+  guardianRelation: 'Xiriirka waalidka',
+  guardianAddress: 'Cinwaanka',
+  emergencyContact: 'Taleefanka degdegga',
+  notes: 'Xusuusin',
+  idCardIssueDate: 'ID bixinta',
+  idCardExpiryDate: 'ID dhicitaanka',
+  idCardStatus: 'ID xaaladda',
+};
+
+/** Qoraal gaaban oo sheegaya waxa isbeddelay: "Fasalka: A → B; Taleefanka: X → Y". */
+function describeStudentChanges(before: DbStudentRow, after: DbStudentRow): string {
+  const parts: string[] = [];
+  for (const [key, label] of Object.entries(STUDENT_FIELD_LABELS)) {
+    const a = String((before as unknown as Record<string, unknown>)[key] ?? '');
+    const b = String((after as unknown as Record<string, unknown>)[key] ?? '');
+    if (a === b) continue;
+    if (key === 'photoUrl') {
+      parts.push('Sawirka waa la beddelay');
+      continue;
+    }
+    const short = (v: string) => (v.length > 60 ? `${v.slice(0, 57)}…` : v || '—');
+    parts.push(`${label}: ${short(a)} → ${short(b)}`);
+  }
+  return parts.length ? parts.join('; ') : 'wax lama beddelin';
+}
+
 const handleUpdateStudent = async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   const existing = await db
@@ -1314,6 +1388,15 @@ const handleUpdateStudent = async (req: AuthenticatedRequest, res: Response) => 
   if (!existing) {
     res.status(404).json({ error: 'Ardayga lama helin.' });
     return;
+  }
+
+  const editor = req.authUser!;
+  if (editor.role === 'Teacher' && !hasGrant(editor, 'students:view_all')) {
+    const { classIds } = await getTeacherAssignedScope(editor.linkedTeacherId);
+    if (!classIds.has(existing.classId)) {
+      res.status(403).json({ error: 'Forbidden: Macallinku wuxuu wax ka beddeli karaa ardayda fasalladiisa oo kaliya.' });
+      return;
+    }
   }
 
   const updates = req.body || {};
@@ -1394,6 +1477,7 @@ const handleUpdateStudent = async (req: AuthenticatedRequest, res: Response) => 
   `).run(nextFullName, updates.photoUrl ?? existing.photoUrl, accountStatus, id);
 
   const actor = req.authUser!;
+  const updatedRowForDiff = (await db.prepare('SELECT * FROM students WHERE id = ?').get(id)) as unknown as DbStudentRow;
   await insertAuditLog({
     studentId: id,
     username: actor.username,
@@ -1403,7 +1487,7 @@ const handleUpdateStudent = async (req: AuthenticatedRequest, res: Response) => 
     module: 'Students',
     resource: `student:${id}`,
     status: 'Success',
-    details: `Maamulka (${actor.username}) ayaa wax ka beddelay xogta ardayga ${nextFullName} (${id}).`,
+    details: `${actor.fullName} (${actor.username}) ayaa wax ka beddelay ardayga ${nextFullName} (${id}): ${describeStudentChanges(existing, updatedRowForDiff)}`,
     ipAddress: getClientIp(req),
   });
 
@@ -1414,13 +1498,13 @@ const handleUpdateStudent = async (req: AuthenticatedRequest, res: Response) => 
 app.put(
   '/api/students/:id',
   requireAuth,
-  requireRoles(ADMIN_ROLES, 'Students'),
+  requireRolesOrPermission(ADMIN_ROLES, 'students:edit', 'Students'),
   handleUpdateStudent
 );
 app.patch(
   '/api/students/:id',
   requireAuth,
-  requireRoles(ADMIN_ROLES, 'Students'),
+  requireRolesOrPermission(ADMIN_ROLES, 'students:edit', 'Students'),
   handleUpdateStudent
 );
 
@@ -1594,10 +1678,8 @@ app.post(
 const handleAdminResetPassword = async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   const actor = req.authUser!;
-  const tempPassword =
-    typeof req.body?.newPassword === 'string' && req.body.newPassword.trim().length >= 4
-      ? req.body.newPassword.trim()
-      : 'machad@123';
+  const requestedTemp = typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+  const tempPassword = requestedTemp || generateTempPassword();
 
   const stuRow = await db
     .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
@@ -1606,6 +1688,13 @@ const handleAdminResetPassword = async (req: AuthenticatedRequest, res: Response
   if (!stuRow) {
     res.status(404).json({ error: 'Ardayga lama helin.' });
     return;
+  }
+  if (requestedTemp) {
+    const policyErr = passwordPolicyError(requestedTemp, stuRow.portalUsername);
+    if (policyErr) {
+      res.status(400).json({ error: policyErr });
+      return;
+    }
   }
 
   let accRow = await db
@@ -1631,10 +1720,13 @@ const handleAdminResetPassword = async (req: AuthenticatedRequest, res: Response
   } else {
     await db.prepare(`
       UPDATE user_accounts
-      SET passwordHash = ?, mustChangePassword = 1, updatedAt = datetime('now')
+      SET passwordHash = ?, mustChangePassword = 1, tokenVersion = tokenVersion + 1, updatedAt = datetime('now')
       WHERE id = ?
     `).run(hashPassword(tempPassword), accRow.id);
   }
+  await db
+    .prepare('UPDATE user_accounts SET tempPasswordEnc = ? WHERE linkedStudentId = ? AND role = ?')
+    .run(sealTempPassword(tempPassword), id, 'Student');
 
   await insertAuditLog({
     studentId: id,
@@ -1652,6 +1744,7 @@ const handleAdminResetPassword = async (req: AuthenticatedRequest, res: Response
   res.json({
     success: true,
     message: `Furaha sirta ah ee ardayga ${stuRow.fullName} dib ayaa loo dejiyay.`,
+    tempPassword: actor.role === 'Super Admin' || actor.role === 'Administrator' ? tempPassword : undefined,
   });
 };
 
@@ -1734,7 +1827,7 @@ const handleChangePassword = async (req: AuthenticatedRequest, res: Response) =>
     const nextTokenVersion = (accRow.tokenVersion || 1) + 1;
     await db.prepare(`
       UPDATE user_accounts
-      SET passwordHash = ?, mustChangePassword = 0, tokenVersion = ?, updatedAt = datetime('now')
+      SET passwordHash = ?, mustChangePassword = 0, tempPasswordEnc = NULL, tokenVersion = ?, updatedAt = datetime('now')
       WHERE id = ?
     `).run(hashPassword(cleanNew), nextTokenVersion, accRow.id);
 
@@ -1800,7 +1893,7 @@ const handleChangePassword = async (req: AuthenticatedRequest, res: Response) =>
   const nextTokenVersion = (ownRow.tokenVersion || 1) + 1;
   await db.prepare(`
     UPDATE user_accounts
-    SET passwordHash = ?, mustChangePassword = 0, tokenVersion = ?, updatedAt = datetime('now')
+    SET passwordHash = ?, mustChangePassword = 0, tempPasswordEnc = NULL, tokenVersion = ?, updatedAt = datetime('now')
     WHERE id = ?
   `).run(hashPassword(cleanNew), nextTokenVersion, ownRow.id);
 
@@ -2230,6 +2323,7 @@ app.post(
       ipAddress: getClientIp(req),
     });
 
+    await db.prepare('UPDATE user_accounts SET tempPasswordEnc = ? WHERE id = ?').run(sealTempPassword(String(password)), newId);
     const created = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(newId) as unknown as DbUserRow;
     res.status(201).json(sanitizeUser(created));
   }
@@ -2350,6 +2444,9 @@ const handleUpdateUserAccount = async (req: AuthenticatedRequest, res: Response)
     nextStatus,
     id
   );
+  if (passwordChanged) {
+    await db.prepare('UPDATE user_accounts SET tempPasswordEnc = ? WHERE id = ?').run(sealTempPassword(body.password.trim()), id);
+  }
 
   await insertAuditLog({
     username: actor.username,
@@ -2420,6 +2517,92 @@ app.patch(
   }
 );
 
+function makeStrongTempPassword(username: string): string {
+  for (let i = 0; i < 20; i++) {
+    const candidate = generateTempPassword();
+    if (!passwordPolicyError(candidate, username)) return candidate;
+  }
+  return generateTempPassword() + '7';
+}
+
+// Super Admin: password-yada ku-meel-gaarka ah ee aan weli la beddelin (kuwa la beddelay lama arki karo)
+app.get(
+  '/api/users/temp-passwords',
+  requireAuth,
+  requireRoles(['Super Admin'], 'Accounts & RBAC'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const rows = (await db
+      .prepare("SELECT id, tempPasswordEnc FROM user_accounts WHERE tempPasswordEnc IS NOT NULL AND status != 'Deleted'")
+      .all()) as { id: string; tempPasswordEnc: string }[];
+    const result: Record<string, string> = {};
+    for (const r of rows) {
+      const plain = openTempPassword(r.tempPasswordEnc);
+      if (plain) result[r.id] = plain;
+    }
+    await insertAuditLog({
+      username: req.authUser!.username,
+      user: `${req.authUser!.fullName} (${req.authUser!.username})`,
+      role: req.authUser!.role,
+      action: 'VIEW',
+      module: 'Accounts & RBAC',
+      resource: 'users/temp-passwords',
+      status: 'Success',
+      details: `${req.authUser!.username} ayaa eegay password-yada ku-meel-gaarka ah (${Object.keys(result).length}).`,
+      ipAddress: getClientIp(req),
+    });
+    res.json(result);
+  }
+);
+
+// Super Admin: hal mar dib u deji akoonno badan, soo celi password-yada si loo daabaco
+app.post(
+  '/api/users/bulk-reset',
+  requireAuth,
+  requireRoles(['Super Admin'], 'Accounts & RBAC'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const actor = req.authUser!;
+    const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.filter((x: unknown) => typeof x === 'string') : [];
+    if (ids.length === 0 || ids.length > 200) {
+      res.status(400).json({ error: 'Dooro 1 ilaa 200 akoon.' });
+      return;
+    }
+    const out: { id: string; username: string; fullName: string; role: string; tempPassword: string }[] = [];
+    try {
+      await db.transaction(async () => {
+        for (const id of ids) {
+          const t = (await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id)) as unknown as DbUserRow | undefined;
+          if (!t || t.id === actor.id || t.role === 'Super Admin' || t.status === 'Deleted') continue;
+          const pw = makeStrongTempPassword(t.username);
+          await db
+            .prepare(`
+              UPDATE user_accounts
+              SET passwordHash = ?, tempPasswordEnc = ?, mustChangePassword = 1,
+                  tokenVersion = tokenVersion + 1, updatedAt = datetime('now')
+              WHERE id = ?
+            `)
+            .run(hashPassword(pw), sealTempPassword(pw), id);
+          out.push({ id: t.id, username: t.username, fullName: t.fullName, role: t.role, tempPassword: pw });
+        }
+      });
+    } catch {
+      res.status(500).json({ error: 'Dib u dejintu way fashilantay, waxba lama beddelin.' });
+      return;
+    }
+    await insertAuditLog({
+      username: actor.username,
+      user: `${actor.fullName} (${actor.username})`,
+      role: actor.role,
+      action: 'PASSWORD_RESET',
+      module: 'Accounts & RBAC',
+      resource: 'users/bulk-reset',
+      status: 'Success',
+      details: `${actor.username} ayaa dib u dejiyay ${out.length} akoon (password ku-meel-gaar ah).`,
+      ipAddress: getClientIp(req),
+    });
+    res.json({ success: true, accounts: out });
+  }
+);
+
 app.post(
   '/api/users/:id/reset-password',
   requireAuth,
@@ -2437,7 +2620,10 @@ app.post(
       res.status(403).json({ error: 'Forbidden: Super Admin oo kaliya ayaa dib u dejin kara furaha Super Admin.' });
       return;
     }
-    const rawNewPass = typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+    let rawNewPass = typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+    if (!rawNewPass && req.body?.generate === true) {
+      rawNewPass = makeStrongTempPassword(target.username);
+    }
     {
       const policyErr = passwordPolicyError(rawNewPass, target.username);
       if (policyErr) {
@@ -2453,6 +2639,7 @@ app.post(
       SET passwordHash = ?, mustChangePassword = ?, tokenVersion = ?, updatedAt = datetime('now')
       WHERE id = ?
     `).run(hashPassword(rawNewPass), forceChange, nextTokenVersion, id);
+    await db.prepare('UPDATE user_accounts SET tempPasswordEnc = ? WHERE id = ?').run(sealTempPassword(rawNewPass), id);
 
     await insertAuditLog({
       studentId: target.linkedStudentId || undefined,
@@ -2468,7 +2655,7 @@ app.post(
     });
 
     const updated = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(id) as unknown as DbUserRow;
-    res.json({ success: true, user: sanitizeUser(updated) });
+    res.json({ success: true, user: sanitizeUser(updated), tempPassword: rawNewPass });
   }
 );
 
@@ -2667,6 +2854,162 @@ app.post('/api/leave-requests', requireAuth, blockTeachers('HR & Payroll'), asyn
   res.status(201).json(newReq);
 });
 
+// ---------------------------------------------------------------------------
+// WhatsApp (Meta WhatsApp Cloud API): fariin degdeg ah oo loo diro macallimiinta.
+// Env: WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, ikhtiyaari WHATSAPP_TEMPLATE_NAME,
+// WHATSAPP_TEMPLATE_LANG (default 'en'), WHATSAPP_API_VERSION (default 'v23.0').
+// Template la oggolaaday ayaa loo baahan yahay haddii macallinku 24 saac gudahood
+// aanu u soo qorin lambarka machadka (xeerka Meta).
+// ---------------------------------------------------------------------------
+const WHATSAPP_TOKEN = process.env.WHATSAPP_TOKEN || '';
+const WHATSAPP_PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID || '';
+const WHATSAPP_TEMPLATE_NAME = process.env.WHATSAPP_TEMPLATE_NAME || '';
+const WHATSAPP_TEMPLATE_LANG = process.env.WHATSAPP_TEMPLATE_LANG || 'en';
+const WHATSAPP_API_VERSION = process.env.WHATSAPP_API_VERSION || 'v23.0';
+const whatsappConfigured = Boolean(WHATSAPP_TOKEN && WHATSAPP_PHONE_NUMBER_ID);
+
+/** Lambarka Soomaaliya u beddel qaabka caalamiga ah (252XXXXXXXXX). */
+function toWhatsAppNumber(raw: string): string {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('252')) return d;
+  if (d.startsWith('0')) d = d.slice(1);
+  return d.length >= 7 && d.length <= 10 ? `252${d}` : d;
+}
+
+app.get(
+  '/api/whatsapp/status',
+  requireAuth,
+  requireRoles(ACCOUNT_ADMIN_ROLES, 'Messaging'),
+  (_req: AuthenticatedRequest, res: Response) => {
+    res.json({ configured: whatsappConfigured, templateMode: Boolean(WHATSAPP_TEMPLATE_NAME) });
+  }
+);
+
+app.post(
+  '/api/whatsapp/send',
+  requireAuth,
+  requireRoles(ACCOUNT_ADMIN_ROLES, 'Messaging'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const actor = req.authUser!;
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    const teacherIds: string[] = Array.isArray(req.body?.teacherIds)
+      ? req.body.teacherIds.filter((x: unknown) => typeof x === 'string')
+      : [];
+    if (!message || message.length > 1000) {
+      res.status(400).json({ error: 'Qor fariinta (ugu badnaan 1000 xaraf).' });
+      return;
+    }
+    if (teacherIds.length === 0) {
+      res.status(400).json({ error: 'Dooro ugu yaraan hal macallin.' });
+      return;
+    }
+    if (!whatsappConfigured) {
+      res.status(400).json({ error: 'WhatsApp API lama dejin.', code: 'not_configured' });
+      return;
+    }
+    const teachers = await getKv<Teacher[]>('teachers', []);
+    const targets = teachers.filter((t) => teacherIds.includes(t.id));
+    const results: { id: string; name: string; phone: string; ok: boolean; error?: string }[] = [];
+    const url = `https://graph.facebook.com/${WHATSAPP_API_VERSION}/${WHATSAPP_PHONE_NUMBER_ID}/messages`;
+    for (const t of targets) {
+      const to = toWhatsAppNumber(t.phone);
+      if (!to) {
+        results.push({ id: t.id, name: t.fullName, phone: t.phone, ok: false, error: 'Taleefan ma laha' });
+        continue;
+      }
+      const payload = WHATSAPP_TEMPLATE_NAME
+        ? {
+            messaging_product: 'whatsapp',
+            to,
+            type: 'template',
+            template: {
+              name: WHATSAPP_TEMPLATE_NAME,
+              language: { code: WHATSAPP_TEMPLATE_LANG },
+              components: [{ type: 'body', parameters: [{ type: 'text', text: message }] }],
+            },
+          }
+        : { messaging_product: 'whatsapp', to, type: 'text', text: { body: message } };
+      try {
+        const r = await fetch(url, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const body = (await r.json().catch(() => ({}))) as { error?: { message?: string } };
+        results.push({ id: t.id, name: t.fullName, phone: to, ok: r.ok, error: r.ok ? undefined : body?.error?.message || `HTTP ${r.status}` });
+      } catch (err) {
+        results.push({ id: t.id, name: t.fullName, phone: to, ok: false, error: (err as Error).message });
+      }
+    }
+    const sent = results.filter((r) => r.ok).length;
+    await insertAuditLog({
+      username: actor.username,
+      user: `${actor.fullName} (${actor.username})`,
+      role: actor.role,
+      action: 'CREATE',
+      module: 'Messaging',
+      resource: 'whatsapp/send',
+      status: sent === results.length ? 'Success' : 'Failure',
+      details: `WhatsApp: ${sent}/${results.length} macallin ayaa fariinta loo diray. "${message.slice(0, 80)}"`,
+      ipAddress: getClientIp(req),
+    });
+    res.json({ sent, total: results.length, results });
+  }
+);
+
+const TEACHER_FIELD_LABELS: Record<string, string> = {
+  fullName: 'Magaca',
+  arabicName: 'Magaca Carabiga',
+  gender: 'Jinsiga',
+  phone: 'Taleefanka',
+  email: 'Email',
+  photoUrl: 'Sawirka',
+  specialization: 'Takhasuska',
+  qualification: 'Shahaadada',
+  joiningDate: 'Taariikhda shaqo-galka',
+  status: 'Xaaladda',
+  monthlySalary: 'Mushaharka',
+  weeklyHours: 'Saacadaha toddobaadka',
+};
+
+/** Isbarbardhig liiska macallimiinta: kuwa la daray, la tirtiray iyo wax laga beddelay. */
+function describeTeacherChanges(
+  before: Teacher[],
+  after: Teacher[]
+): { id: string; action: 'CREATE' | 'UPDATE' | 'DELETE'; details: string }[] {
+  const out: { id: string; action: 'CREATE' | 'UPDATE' | 'DELETE'; details: string }[] = [];
+  const prev = new Map(before.map((t) => [t.id, t]));
+  const next = new Map(after.map((t) => [t.id, t]));
+  for (const t of after) {
+    const old = prev.get(t.id);
+    if (!old) {
+      out.push({ id: t.id, action: 'CREATE', details: `Macallin cusub ayaa la daray: ${t.fullName} (${t.id})` });
+      continue;
+    }
+    const parts: string[] = [];
+    for (const [key, label] of Object.entries(TEACHER_FIELD_LABELS)) {
+      const a = String((old as unknown as Record<string, unknown>)[key] ?? '');
+      const b = String((t as unknown as Record<string, unknown>)[key] ?? '');
+      if (a === b) continue;
+      if (key === 'photoUrl') {
+        parts.push('Sawirka waa la beddelay');
+        continue;
+      }
+      parts.push(`${label}: ${a || '—'} → ${b || '—'}`);
+    }
+    if (parts.length) {
+      out.push({ id: t.id, action: 'UPDATE', details: `Macallinka ${t.fullName} (${t.id}): ${parts.join('; ')}` });
+    }
+  }
+  for (const t of before) {
+    if (!next.has(t.id)) {
+      out.push({ id: t.id, action: 'DELETE', details: `Macallinka ${t.fullName} (${t.id}) waa la tirtiray` });
+    }
+  }
+  return out;
+}
+
 app.put(
   '/api/state/:key',
   requireAuth,
@@ -2710,9 +3053,24 @@ app.put(
       const existing = await getKv<{ studentId?: string }[]>(key, []);
       data = [...existing.filter((r) => !visible.has(String(r.studentId))), ...incoming];
     }
+    const teachersBefore = key === 'teachers' ? await getKv<Teacher[]>('teachers', []) : [];
     await setKv(key, data);
     if (key === 'teachers' && Array.isArray(data)) {
       await syncTeacherUserAccounts(data as Teacher[]);
+      // Isbeddel kasta oo macallin ah si toos ah ayaa loogu qoraa Audit Log-ga (Super Admin wuu arkaa)
+      for (const line of describeTeacherChanges(teachersBefore, data as Teacher[])) {
+        await insertAuditLog({
+          username: actor.username,
+          user: `${actor.fullName} (${actor.username})`,
+          role: actor.role,
+          action: line.action,
+          module: 'Teachers',
+          resource: `teacher:${line.id}`,
+          status: 'Success',
+          details: line.details,
+          ipAddress: getClientIp(req),
+        });
+      }
     }
 
     if (req.body?.auditAction && req.body?.auditModule && req.body?.auditDetails) {

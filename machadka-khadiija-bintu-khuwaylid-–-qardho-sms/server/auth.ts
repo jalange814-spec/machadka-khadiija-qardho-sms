@@ -130,3 +130,40 @@ export function revokeAuthToken(token: string): void {
   const tokenDigest = crypto.createHash('sha256').update(token).digest('hex');
   revokedTokenHashes.add(tokenDigest);
 }
+
+
+/**
+ * Password ku-meel-gaar ah (temporary) oo Super Admin-ku arki karo ilaa qofku beddelo.
+ * Waxaa lagu xifdiyaa AES-256-GCM (furaha waxaa laga soo saaray AUTH_SECRET), ma aha qoraal cad.
+ */
+const TEMP_KEY = crypto.createHash('sha256').update(`${AUTH_SECRET}:temp-password-v1`).digest();
+
+export function sealTempPassword(plain: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', TEMP_KEY, iv);
+  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return [iv.toString('base64'), tag.toString('base64'), enc.toString('base64')].join('.');
+}
+
+export function openTempPassword(sealed: string | null | undefined): string | null {
+  if (!sealed) return null;
+  try {
+    const [ivB, tagB, encB] = sealed.split('.');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', TEMP_KEY, Buffer.from(ivB, 'base64'));
+    decipher.setAuthTag(Buffer.from(tagB, 'base64'));
+    return Buffer.concat([decipher.update(Buffer.from(encB, 'base64')), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+/** Password xoog leh oo la akhrin karo (xarfo + lambarro, aan lahayn xarfo isku eg sida O/0, l/1). */
+export function generateTempPassword(): string {
+  const letters = 'abcdefghjkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const pick = (set: string, n: number) =>
+    Array.from({ length: n }, () => set[crypto.randomInt(set.length)]).join('');
+  const word = pick(letters, 4);
+  return word[0].toUpperCase() + word.slice(1) + pick(digits, 4);
+}

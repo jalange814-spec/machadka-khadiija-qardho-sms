@@ -202,6 +202,19 @@ interface AppContextType {
   updateUserAccount: (id: string, data: Partial<UserAccount>) => Promise<void>;
   toggleUserAccountStatus: (id: string, status: 'Active' | 'Deactivated' | 'Suspended') => Promise<boolean>;
   resetUserAccountPassword: (id: string, newPassword: string, mustChangePassword?: boolean) => Promise<boolean>;
+  generateTempPassword: (id: string) => Promise<string | null>;
+  getWhatsAppStatus: () => Promise<{ configured: boolean; templateMode: boolean }>;
+  sendWhatsAppToTeachers: (
+    teacherIds: string[],
+    message: string
+  ) => Promise<
+    | { ok: true; sent: number; total: number; results: { id: string; name: string; phone: string; ok: boolean; error?: string }[] }
+    | { ok: false; notConfigured: boolean; error: string }
+  >;
+  fetchTempPasswords: () => Promise<Record<string, string>>;
+  bulkResetPasswords: (
+    ids: string[]
+  ) => Promise<{ id: string; username: string; fullName: string; role: string; tempPassword: string }[] | null>;
   deleteUserAccount: (id: string) => Promise<void>;
   deleteUserAccountsBulk: (ids: string[]) => Promise<{ deleted: number; failed: number }>;
   updateRbacPolicies: (policies: RbacPermissionPolicy[]) => Promise<boolean>;
@@ -1288,6 +1301,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       showToast('Khalad shabakad ah ayaa dhacay dib u dejinta furaha.');
       return false;
+    }
+  };
+
+  const generateTempPassword = async (id: string): Promise<string | null> => {
+    try {
+      const res = await apiFetch(`/api/users/${id}/reset-password`, {
+        method: 'POST',
+        body: JSON.stringify({ generate: true, mustChangePassword: true }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(body?.error || 'Dib u dejinta furaha way fashilantay.');
+        return null;
+      }
+      if (body.user) {
+        const updated = body.user as UserAccount;
+        setUserAccounts((prev) => prev.map((u) => (u.id === id ? updated : u)));
+      }
+      fetchAuditLogs();
+      return typeof body.tempPassword === 'string' ? body.tempPassword : null;
+    } catch {
+      showToast('Khalad shabakad ah ayaa dhacay dib u dejinta furaha.');
+      return null;
+    }
+  };
+
+  const getWhatsAppStatus = async () => {
+    try {
+      const res = await apiFetch('/api/whatsapp/status');
+      if (!res.ok) return { configured: false, templateMode: false };
+      return (await res.json()) as { configured: boolean; templateMode: boolean };
+    } catch {
+      return { configured: false, templateMode: false };
+    }
+  };
+
+  const sendWhatsAppToTeachers = async (teacherIds: string[], message: string) => {
+    try {
+      const res = await apiFetch('/api/whatsapp/send', {
+        method: 'POST',
+        body: JSON.stringify({ teacherIds, message }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false as const, notConfigured: body?.code === 'not_configured', error: body?.error || 'Dirista way fashilantay.' };
+      }
+      fetchAuditLogs();
+      return { ok: true as const, sent: body.sent ?? 0, total: body.total ?? 0, results: Array.isArray(body.results) ? body.results : [] };
+    } catch {
+      return { ok: false as const, notConfigured: false, error: 'Khalad shabakad ah ayaa dhacay.' };
+    }
+  };
+
+  const fetchTempPasswords = async (): Promise<Record<string, string>> => {
+    try {
+      const res = await apiFetch('/api/users/temp-passwords');
+      if (!res.ok) return {};
+      const body = await res.json().catch(() => ({}));
+      return body && typeof body === 'object' ? (body as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const bulkResetPasswords = async (ids: string[]) => {
+    try {
+      const res = await apiFetch('/api/users/bulk-reset', { method: 'POST', body: JSON.stringify({ ids }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(body?.error || 'Dib u dejintu way fashilantay.');
+        return null;
+      }
+      await refreshUserAccounts();
+      fetchAuditLogs();
+      return Array.isArray(body.accounts) ? body.accounts : [];
+    } catch {
+      showToast('Khalad shabakad ah ayaa dhacay.');
+      return null;
     }
   };
 
@@ -2726,6 +2817,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateUserAccount,
         toggleUserAccountStatus,
         resetUserAccountPassword,
+        generateTempPassword,
+        getWhatsAppStatus,
+        sendWhatsAppToTeachers,
+        fetchTempPasswords,
+        bulkResetPasswords,
         deleteUserAccount,
         deleteUserAccountsBulk,
         updateMyPhoto,

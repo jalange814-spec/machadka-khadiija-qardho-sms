@@ -48,7 +48,7 @@ export interface NavChildItem {
   tab?: string;
   action?: string;
   icon: React.ComponentType<{ className?: string }>;
-  isVisible?: (role: UserRole) => boolean;
+  isVisible?: (role: UserRole, userPermissions?: string[]) => boolean;
 }
 
 export interface NavParentGroup {
@@ -104,7 +104,9 @@ export const NAVIGATION_GROUPS: NavParentGroup[] = [
         module: 'students',
         action: 'add_student',
         icon: UserPlus,
-        isVisible: (r) => canAccessModule(r, 'students') && STUDENT_REGISTER_ROLES.includes(r),
+        isVisible: (r, p) =>
+          (canAccessModule(r, 'students') && STUDENT_REGISTER_ROLES.includes(r)) ||
+          (Array.isArray(p) && p.includes('students:create')),
       },
       {
         key: 'students_list',
@@ -112,7 +114,9 @@ export const NAVIGATION_GROUPS: NavParentGroup[] = [
         module: 'students',
         tab: 'list',
         icon: Users,
-        isVisible: (r) => canAccessModule(r, 'students'),
+        isVisible: (r, p) =>
+          canAccessModule(r, 'students') ||
+          (Array.isArray(p) && (p.includes('students:edit') || p.includes('students:view_all'))),
       },
       {
         key: 'students_id_cards',
@@ -565,7 +569,7 @@ export function getVisibleNavigationGroups(
     children: group.children.filter((child) => {
       const moduleAllowed = canAccessModule(role, child.module, userPermissions, policies);
       if (!moduleAllowed) return false;
-      return child.isVisible ? child.isVisible(role) : true;
+      return child.isVisible ? child.isVisible(role, userPermissions) : true;
     }),
   })).filter((group) => group.children.length > 0);
 }

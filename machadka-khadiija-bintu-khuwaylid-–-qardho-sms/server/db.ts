@@ -230,6 +230,7 @@ export const SCHEMA_SQL = `
   ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS permissions TEXT;
   ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS tokenVersion INTEGER NOT NULL DEFAULT 1;
   ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS lastLoginAt TEXT;
+  ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS tempPasswordEnc TEXT;
 `.replace(/datetime\('now'\)/g, NOW_TEXT_SQL);
 
 export async function initSchema(): Promise<void> {
@@ -264,7 +265,7 @@ export interface DbStudentRow {
   birthDate: string;
   classId: string;
   section: string;
-  shift: 'Subax' | 'Galab';
+  shift: 'Subax' | 'Galab' | 'Habeen';
   admissionDate: string;
   status: Student['status'];
   photoUrl: string;
@@ -1247,7 +1248,7 @@ async function importStudentsFileOnce(): Promise<void> {
 
   type ImportRow = {
     className: string;
-    shift: 'Subax' | 'Galab';
+    shift: 'Subax' | 'Galab' | 'Habeen';
     fullName: string;
     gender: 'Male' | 'Female';
     guardianName: string;
@@ -1413,6 +1414,86 @@ async function importTeachersOnce(): Promise<void> {
  * Start-up sequence (was top-level code in the SQLite version). Runs once,
  * in order, before the server starts listening.
  */
+/** Hal mar: macallinka Siciid Khalif Boos wuxuu helayaa rukhsadda diiwaangelinta ardayda. */
+async function grantSiciidStudentCreateOnce(): Promise<void> {
+  const FLAG = 'grant_siciid_students_create_v1';
+  if (await getKv<boolean>(FLAG, false)) return;
+  const rows = (await db
+    .prepare("SELECT id, permissions FROM user_accounts WHERE role = 'Teacher' AND lower(fullName) LIKE 'siciid khalif%'")
+    .all()) as { id: string; permissions: string | null }[];
+  for (const r of rows) {
+    let perms: string[] = [];
+    try {
+      const parsed = r.permissions ? JSON.parse(r.permissions) : [];
+      if (Array.isArray(parsed)) perms = parsed.filter((x) => typeof x === 'string');
+    } catch {
+      perms = [];
+    }
+    if (!perms.includes('students:create')) perms.push('students:create');
+    await db
+      .prepare("UPDATE user_accounts SET permissions = ?, updatedAt = datetime('now') WHERE id = ?")
+      .run(JSON.stringify(perms), r.id);
+  }
+  if (rows.length > 0) {
+    await setKv(FLAG, true);
+    console.log(`[Machadka Qardho SMS] Siciid Khalif: rukhsadda diiwaangelinta ardayda waa la siiyay (${rows.length}).`);
+  }
+}
+
+/**
+ * Hal mar: ardayda wiilasha ah (Male) waxaa loo raraa xilliga Habeenlay.
+ * Heer kasta waxaa loo abuuraa fasal Habeen ah haddii uusan jirin.
+ * Calaamadda waxaa la dhigaa oo kaliya marka ugu yaraan hal arday la raro.
+ */
+async function moveMaleStudentsToHabeenOnce(): Promise<void> {
+  const FLAG = 'male_students_habeen_v1';
+  if (await getKv<boolean>(FLAG, false)) return;
+  const males = (await db
+    .prepare("SELECT id, classId FROM students WHERE isDeleted = 0 AND gender = 'Male' AND COALESCE(shift, '') != 'Habeen'")
+    .all()) as { id: string; classId: string }[];
+  if (males.length === 0) return;
+
+  const classes = await getKv<SchoolClass[]>('classes', []);
+  const settings = await getKv<{ academicYear?: string }>('settings', {});
+  const findOrCreateHabeen = (sourceClassId: string): SchoolClass => {
+    const src = classes.find((c) => c.id === sourceClassId);
+    const levelName = (src?.name || 'Habeenlay').trim();
+    const existing = classes.find((c) => c.name.trim() === levelName && c.shift === 'Habeen');
+    if (existing) return existing;
+    let newId = src && /-[SG]$/.test(src.id) ? src.id.replace(/-[SG]$/, '-H') : `CLS-H-${classes.length + 1}`;
+    while (classes.some((c) => c.id === newId)) newId = `${newId}x`;
+    const created: SchoolClass = {
+      id: newId,
+      name: levelName,
+      section: src?.section || 'A',
+      shift: 'Habeen',
+      roomNumber: '',
+      capacity: 40,
+      classTeacherId: '',
+      academicYear: src?.academicYear || settings.academicYear || '2026-2027',
+    };
+    classes.push(created);
+    return created;
+  };
+
+  try {
+    await db.transaction(async () => {
+      for (const m of males) {
+        const target = findOrCreateHabeen(m.classId);
+        await db
+          .prepare("UPDATE students SET classId = ?, section = ?, shift = 'Habeen', updatedAt = datetime('now') WHERE id = ?")
+          .run(target.id, target.section, m.id);
+      }
+      await setKv('classes', classes);
+      await setKv(FLAG, true);
+    });
+  } catch (err) {
+    console.error('[Machadka Qardho SMS] Rarida wiilasha Habeenlay way fashilantay:', err);
+    return;
+  }
+  console.log(`[Machadka Qardho SMS] ${males.length} arday (wiilal) ayaa loo raray Habeenlay.`);
+}
+
 export async function initDatabase(): Promise<void> {
   await initSchema();
   await wipeAllDataOnce();
@@ -1423,4 +1504,6 @@ export async function initDatabase(): Promise<void> {
   await importStudentsFileOnce();
   await fixMustawaha4ShiftOnce();
   await importTeachersOnce();
+  await grantSiciidStudentCreateOnce();
+  await moveMaleStudentsToHabeenOnce();
 }

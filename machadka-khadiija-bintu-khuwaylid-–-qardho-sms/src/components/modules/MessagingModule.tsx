@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Announcement } from '../../types';
+import { WhatsAppTeachersPanel } from './WhatsAppTeachersPanel';
 import {
   MessageSquare,
   PlusCircle,
@@ -96,6 +97,8 @@ export const MessagingModule: React.FC = () => {
           </button>
         )}
       </div>
+
+      <WhatsAppTeachersPanel />
 
       {/* Filter Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 text-xs">

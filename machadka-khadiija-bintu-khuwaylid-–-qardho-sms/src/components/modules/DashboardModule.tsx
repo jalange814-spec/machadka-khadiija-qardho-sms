@@ -383,7 +383,7 @@ export const DashboardModule: React.FC = () => {
       {
         key: 'classes',
         label: 'Fasallada',
-        sub: 'Subax iyo Galab',
+        sub: 'Subax, Galab iyo Habeen',
         value: String(classes.length),
         icon: <GraduationCap className="w-6 h-6" />,
         tile: 'bg-violet-500',
@@ -405,7 +405,10 @@ export const DashboardModule: React.FC = () => {
 
   // ---- Quick actions (role scoped) ----
   const actions: { key: string; title: string; sub: string; icon: React.ReactNode; cls: string; onClick: () => void }[] = [];
-  if (canAccessModule(currentRole, 'students'))
+  if (
+    canAccessModule(currentRole, 'students') ||
+    (Array.isArray(currentUser?.permissions) && currentUser!.permissions!.includes('students:create'))
+  )
     actions.push({
       key: 'add',
       title: 'Diiwaangeli Arday',
@@ -584,12 +587,14 @@ export const DashboardModule: React.FC = () => {
                     <span className="truncate text-[13px] text-slate-800 dark:text-slate-100 font-bold">{r.cls.name}</span>
                     <span
                       className={`shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                        r.shift === 'Galab'
+                        r.shift === 'Habeen'
+                          ? 'bg-slate-800 text-slate-100 dark:bg-slate-700 dark:text-slate-100'
+                          : r.shift === 'Galab'
                           ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
                           : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
                       }`}
                     >
-                      {r.shift === 'Galab' ? 'مسائي' : 'صباحي'}
+                      {r.shift === 'Habeen' ? 'ليلي' : r.shift === 'Galab' ? 'مسائي' : 'صباحي'}
                     </span>
                   </span>
                   <div className="flex-1 h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">

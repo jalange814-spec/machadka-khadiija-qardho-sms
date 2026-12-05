@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { AuditLog, RbacAction, RbacPermissionPolicy, UserAccount, UserRole } from '../../types';
-import { ROLE_ALLOWED_MODULES, ROLE_LABELS_SOMALI } from '../../utils/rbac';
+import { ROLE_ALLOWED_MODULES, ROLE_LABELS_SOMALI, GRANTABLE_PERMISSIONS } from '../../utils/rbac';
 import { ProfileImageUploader } from '../common/ProfileImageUploader';
 import {
   RotateCcw,
@@ -27,6 +27,10 @@ import {
   Search,
   Check,
   Activity,
+  Eye,
+  EyeOff,
+  Printer,
+  Copy,
 } from 'lucide-react';
 
 const ALL_ROLES: UserRole[] = [
@@ -79,6 +83,14 @@ const ADMIN_STAFF_ROLES: UserRole[] = [
   'Receptionist',
 ];
 
+/** Diiwaan sheegaya in arday ama macallin la daray, wax laga beddelay ama la tirtiray. */
+function isRecordChangeLog(log: { module: string; action: string }): boolean {
+  return (
+    ['Students', 'Teachers'].includes(log.module) &&
+    ['CREATE', 'UPDATE', 'DELETE', 'DROP', 'RESTORE', 'PROMOTION'].includes(log.action)
+  );
+}
+
 export const SettingsModule: React.FC = () => {
   const {
     settings,
@@ -95,6 +107,9 @@ export const SettingsModule: React.FC = () => {
     updateUserAccount,
     toggleUserAccountStatus,
     resetUserAccountPassword,
+    generateTempPassword,
+    fetchTempPasswords,
+    bulkResetPasswords,
     deleteUserAccount,
     deleteUserAccountsBulk,
     teachers,
@@ -108,6 +123,48 @@ export const SettingsModule: React.FC = () => {
 
   const isSuperAdmin = currentRole === 'Super Admin';
   const canManageAccounts = currentRole === 'Super Admin' || currentRole === 'Administrator';
+
+  // Super Admin: soo qaado password-yada ku-meel-gaarka ah (kuwa aan weli la beddelin)
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    let alive = true;
+    fetchTempPasswords().then((map) => {
+      if (alive) setTempPasswords(map);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSuperAdmin, userAccounts]);
+
+  const escapeHtml = (v: string) =>
+    v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+
+  const printCredentialSlips = (
+    rows: { username: string; fullName: string; role: string; tempPassword: string }[]
+  ) => {
+    const win = window.open('', '_blank');
+    if (!win) return;
+    const school = escapeHtml(settings?.institutionName || 'Machadka');
+    const slips = rows
+      .map(
+        (r) => `<div class="slip"><div class="sch">${school}</div><div class="nm">${escapeHtml(r.fullName)}</div>
+<div class="rl">${escapeHtml(ROLE_LABELS_SOMALI[r.role as UserRole] || r.role)}</div>
+<table><tr><td>Username</td><td><b>${escapeHtml(r.username)}</b></td></tr>
+<tr><td>Password</td><td><b>${escapeHtml(r.tempPassword)}</b></td></tr>
+<tr><td>School Code</td><td><b>8144</b></td></tr></table>
+<div class="nt">Password-kan waa ku-meel-gaar. Marka aad gasho waa inaad beddeshaa.</div></div>`
+      )
+      .join('');
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Akoonnada</title><style>
+body{font-family:system-ui,Arial;margin:12px}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.slip{border:1.5px dashed #555;border-radius:8px;padding:10px 12px;break-inside:avoid;font-size:12px}
+.sch{font-weight:700;color:#005A51}.nm{font-size:14px;font-weight:700;margin-top:4px}.rl{color:#666;margin-bottom:6px}
+table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:#555;width:42%}
+.nt{margin-top:6px;font-size:10px;color:#777}@media print{button{display:none}}</style></head>
+<body><button onclick="window.print()" style="margin-bottom:10px;padding:8px 16px">Daabac</button><div class="grid">${slips}</div></body></html>`);
+    win.document.close();
+  };
   const [activeTab, setActiveTab] = useState<'general' | 'accounts' | 'rbac' | 'audit'>('general');
 
   useEffect(() => {
@@ -129,7 +186,7 @@ export const SettingsModule: React.FC = () => {
   const [confirmReset, setConfirmReset] = useState(false);
 
   // Audit & Login Activity filters
-  const [auditFilter, setAuditFilter] = useState<'all' | 'login' | 'students' | 'staff'>('all');
+  const [auditFilter, setAuditFilter] = useState<'all' | 'login' | 'students' | 'staff' | 'changes'>('all');
   const [loginActivityLogs, setLoginActivityLogs] = useState<AuditLog[] | null>(null);
   const [auditSearch, setAuditSearch] = useState('');
   const [auditStudentId, setAuditStudentId] = useState<string>('all');
@@ -193,6 +250,12 @@ export const SettingsModule: React.FC = () => {
   const [resetPasswordTarget, setResetPasswordTarget] = useState<UserAccount | null>(null);
   const [resetNewPassword, setResetNewPassword] = useState<string>('');
   const [resetForceChange, setResetForceChange] = useState<boolean>(false);
+  const [tempPasswords, setTempPasswords] = useState<Record<string, string>>({});
+  const [revealedTemp, setRevealedTemp] = useState<Set<string>>(new Set());
+  const [generatedPassword, setGeneratedPassword] = useState<string | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [confirmBulkReset, setConfirmBulkReset] = useState(false);
+  const [isBulkResetting, setIsBulkResetting] = useState(false);
   const [isSavingReset, setIsSavingReset] = useState<boolean>(false);
 
   const [accountForm, setAccountForm] = useState<{
@@ -291,6 +354,7 @@ export const SettingsModule: React.FC = () => {
     setResetPasswordTarget(acc);
     setResetNewPassword('');
     setResetForceChange(acc.role === 'Student');
+    setGeneratedPassword(null);
   };
 
   const handleConfirmResetPassword = async (e: React.FormEvent) => {
@@ -846,6 +910,51 @@ export const SettingsModule: React.FC = () => {
                       </button>
                     )}
                   </span>
+                  {isSuperAdmin && (
+                    confirmBulkReset ? (
+                      <span className="inline-flex items-center gap-2">
+                        <span className="font-semibold text-amber-800 dark:text-amber-200">
+                          {selectedCount} qof password cusub ayay heli doonaan. Kii hore ma shaqayn doono.
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isBulkResetting}
+                          onClick={async () => {
+                            setIsBulkResetting(true);
+                            const rows = await bulkResetPasswords(Array.from(selectedAccountIds));
+                            setIsBulkResetting(false);
+                            setConfirmBulkReset(false);
+                            if (rows && rows.length > 0) {
+                              printCredentialSlips(rows);
+                              setSelectedAccountIds(new Set());
+                            }
+                          }}
+                          className="px-3 py-1.5 font-bold bg-amber-500 hover:bg-amber-600 text-white rounded-lg disabled:opacity-60"
+                        >
+                          {isBulkResetting ? 'Waa la samaynayaa…' : 'Haa, samee'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmBulkReset(false)}
+                          className="px-3 py-1.5 font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg"
+                        >
+                          Maya
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmBulkDelete(false);
+                          setConfirmBulkReset(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 font-bold bg-amber-500 hover:bg-amber-600 text-white rounded-lg"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        Password cusub & Daabac ({selectedCount})
+                      </button>
+                    )
+                  )}
                   {confirmBulkDelete ? (
                     <span className="inline-flex items-center gap-2">
                       <span className="text-red-800 dark:text-red-200 font-semibold">
@@ -1023,11 +1132,17 @@ export const SettingsModule: React.FC = () => {
                             >
                               {acc.role}
                             </span>
-                            {Array.isArray(acc.permissions) && acc.permissions.length > 0 && (
+                            {Array.isArray(acc.permissions) && acc.permissions.some((p) => !p.includes(':')) && (
                               <span className="block text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">
-                                {acc.permissions.length} qaybood gaar ah
+                                {acc.permissions.filter((p) => !p.includes(':')).length} qaybood gaar ah
                               </span>
                             )}
+                            {Array.isArray(acc.permissions) &&
+                              GRANTABLE_PERMISSIONS.filter((g) => acc.permissions!.includes(g.id)).map((g) => (
+                                <span key={g.id} className="block text-[10px] text-emerald-600 dark:text-emerald-400 mt-0.5">
+                                  + {g.label}
+                                </span>
+                              ))}
                           </td>
                           <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300">
                             <span
@@ -1039,6 +1154,34 @@ export const SettingsModule: React.FC = () => {
                             >
                               {acc.mustChangePassword ? 'Beddel Qasab ah (bcrypt)' : 'Protected (bcrypt)'}
                             </span>
+                            {isSuperAdmin && tempPasswords[acc.id] && (
+                              <span className="flex items-center gap-1 mt-1 text-[10px]">
+                                <span className="text-slate-500 dark:text-slate-400">Ku-meel-gaar:</span>
+                                <code className="font-mono-numbers font-bold text-slate-900 dark:text-slate-100 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 rounded">
+                                  {revealedTemp.has(acc.id) ? tempPasswords[acc.id] : '••••••••'}
+                                </code>
+                                <button
+                                  type="button"
+                                  title={revealedTemp.has(acc.id) ? 'Qari' : 'Muuji'}
+                                  onClick={() =>
+                                    setRevealedTemp((prev) => {
+                                      const next = new Set(prev);
+                                      if (next.has(acc.id)) next.delete(acc.id);
+                                      else next.add(acc.id);
+                                      return next;
+                                    })
+                                  }
+                                  className="p-0.5 text-slate-500 hover:text-[#005A51]"
+                                >
+                                  {revealedTemp.has(acc.id) ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                                </button>
+                              </span>
+                            )}
+                            {isSuperAdmin && !tempPasswords[acc.id] && (
+                              <span className="block text-[10px] text-slate-400 mt-0.5">
+                                Password-ka qofku wuu qarsoon yahay (Reset si aad u aragto mid cusub)
+                              </span>
+                            )}
                             {acc.lastLoginAt && (
                               <span className="block text-[10px] text-slate-400 font-mono-numbers mt-0.5">
                                 Last: {acc.lastLoginAt.slice(0, 16).replace('T', ' ')}
@@ -1292,6 +1435,7 @@ export const SettingsModule: React.FC = () => {
           const isStudentLog = log.role === 'Student' || log.module === 'Student Portal' || Boolean(log.studentId);
           if (auditFilter === 'students' && !isStudentLog) return false;
           if (auditFilter === 'staff' && isStudentLog) return false;
+          if (auditFilter === 'changes' && !isRecordChangeLog(log)) return false;
           if (auditStudentId !== 'all' && log.studentId !== auditStudentId) return false;
           if (auditAction !== 'all' && log.action !== auditAction) return false;
           if (auditModule !== 'all' && log.module !== auditModule) return false;
@@ -1312,6 +1456,7 @@ export const SettingsModule: React.FC = () => {
           return true;
         });
 
+        const changeLogCount = auditLogs.filter(isRecordChangeLog).length;
         const studentLogCount = auditLogs.filter(
           (l) => l.role === 'Student' || l.module === 'Student Portal' || Boolean(l.studentId)
         ).length;
@@ -1352,6 +1497,17 @@ export const SettingsModule: React.FC = () => {
                   >
                     <Activity className="w-3.5 h-3.5" />
                     Gelitaanka (Login Activity)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAuditFilter('changes')}
+                    className={`px-2.5 py-1.5 rounded-lg font-semibold transition-colors ${
+                      auditFilter === 'changes'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    Isbeddellada Arday & Macallin ({changeLogCount})
                   </button>
                   <button
                     type="button"
@@ -1757,16 +1913,53 @@ export const SettingsModule: React.FC = () => {
                 </div>
               )}
 
+              {isSuperAdmin &&
+                !['Super Admin', 'Administrator', 'Academic Manager', 'Receptionist', 'Student', 'Parent'].includes(
+                  accountForm.role
+                ) && (
+                  <div className="space-y-1.5 p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/30">
+                    <div className="font-semibold text-slate-800 dark:text-slate-100">
+                      Awoodo dheeri ah (Super Admin ayaa bixiya):
+                    </div>
+                    {GRANTABLE_PERMISSIONS.map((g) => {
+                      const on = accountForm.permissions.includes(g.id);
+                      return (
+                        <label key={g.id} className="flex items-start gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            onChange={(e) =>
+                              setAccountForm({
+                                ...accountForm,
+                                permissions: e.target.checked
+                                  ? [...accountForm.permissions.filter((p) => p !== g.id), g.id]
+                                  : accountForm.permissions.filter((p) => p !== g.id),
+                              })
+                            }
+                            className="mt-0.5 rounded border-slate-300 text-[#005A51]"
+                          />
+                          <span>
+                            <span className="block font-semibold text-slate-800 dark:text-slate-100">{g.label}</span>
+                            <span className="block text-[10px] text-slate-500 dark:text-slate-400">{g.hint}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+
               {isSuperAdmin && accountForm.role !== 'Super Admin' && (
                 <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex items-center justify-between">
                     <label className="text-slate-700 dark:text-slate-300 font-semibold">
                       Rukhsado Gaar ah (Super Admin Override - Ikhtiyaari):
                     </label>
-                    {accountForm.permissions.length > 0 && (
+                    {accountForm.permissions.some((p) => !p.includes(':')) && (
                       <button
                         type="button"
-                        onClick={() => setAccountForm({ ...accountForm, permissions: [] })}
+                        onClick={() =>
+                          setAccountForm({ ...accountForm, permissions: accountForm.permissions.filter((p) => p.includes(':')) })
+                        }
                         className="text-[10px] text-rose-600 hover:underline"
                       >
                         Nadiifi (Isticmaal doorka caadiga ah)
@@ -1842,6 +2035,74 @@ export const SettingsModule: React.FC = () => {
               </div>
             </div>
 
+            {generatedPassword ? (
+              <div className="space-y-3">
+                <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
+                  <div className="text-[11px] text-emerald-800 dark:text-emerald-300 font-semibold mb-1">
+                    Password-ka cusub (ku-meel-gaar):
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <code className="text-lg font-bold font-mono-numbers text-slate-900 dark:text-slate-100">
+                      {generatedPassword}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => navigator.clipboard?.writeText(generatedPassword)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-emerald-300 text-emerald-800 dark:text-emerald-200"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Koobi
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-1">
+                    Qofka waa lagu qasbayaa inuu beddelo marka uu galo. Kadib halkan kama muuqan doono.
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printCredentialSlips([
+                        {
+                          username: resetPasswordTarget.username,
+                          fullName: resetPasswordTarget.fullName,
+                          role: resetPasswordTarget.role,
+                          tempPassword: generatedPassword,
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Daabac
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetPasswordTarget(null);
+                      setGeneratedPassword(null);
+                    }}
+                    className="px-4 py-2 font-bold text-white bg-[#005A51] hover:bg-[#004841] rounded-lg"
+                  >
+                    Dhammaad
+                  </button>
+                </div>
+              </div>
+            ) : (
+            <>
+            <button
+              type="button"
+              disabled={isGenerating}
+              onClick={async () => {
+                setIsGenerating(true);
+                const pw = await generateTempPassword(resetPasswordTarget.id);
+                setIsGenerating(false);
+                if (pw) setGeneratedPassword(pw);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg font-bold bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-60"
+            >
+              <Key className="w-4 h-4" />
+              {isGenerating ? 'Waa la samaynayaa…' : 'Samee password cusub (otomaatig)'}
+            </button>
+            <div className="text-center text-[10px] text-slate-400">ama adigu qor mid:</div>
             <form onSubmit={handleConfirmResetPassword} className="space-y-3">
               <div>
                 <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">
@@ -1885,6 +2146,8 @@ export const SettingsModule: React.FC = () => {
                 </button>
               </div>
             </form>
+            </>
+            )}
           </div>
         </div>
       )}

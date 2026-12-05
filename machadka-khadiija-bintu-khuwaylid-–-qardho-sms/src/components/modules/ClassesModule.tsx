@@ -20,6 +20,7 @@ import {
   Trash2,
   Sun,
   Sunset,
+  Moon,
 } from 'lucide-react';
 
 export const ClassesModule: React.FC = () => {
@@ -251,6 +252,18 @@ export const ClassesModule: React.FC = () => {
                   <Sunset className="w-3 h-3 text-indigo-500" />
                   Galab ({classes.filter((c) => c.shift === 'Galab').length})
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShiftFilter('Habeen')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors ${
+                    shiftFilter === 'Habeen'
+                      ? 'bg-slate-800 text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <Moon className="w-3 h-3 text-slate-400" />
+                  Habeen ({classes.filter((c) => c.shift === 'Habeen').length})
+                </button>
               </div>
             </div>
             {canManageAcademics && (
@@ -298,6 +311,8 @@ export const ClassesModule: React.FC = () => {
                           >
                             {clsShift === 'Subax' ? (
                               <Sun className="w-2.5 h-2.5" />
+                            ) : clsShift === 'Habeen' ? (
+                              <Moon className="w-2.5 h-2.5" />
                             ) : (
                               <Sunset className="w-2.5 h-2.5" />
                             )}
@@ -614,8 +629,8 @@ export const ClassesModule: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Xilliga (Subax / Galab):</label>
-                <div className="grid grid-cols-2 gap-2">
+                <label className="block text-slate-600 font-medium mb-1">Xilliga (Subax / Galab / Habeen):</label>
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => setClassForm({ ...classForm, shift: 'Subax' })}
@@ -639,6 +654,18 @@ export const ClassesModule: React.FC = () => {
                   >
                     <Sunset className="w-3.5 h-3.5 text-indigo-500" />
                     Galab
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setClassForm({ ...classForm, shift: 'Habeen' })}
+                    className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg border font-bold ${
+                      classForm.shift === 'Habeen'
+                        ? 'bg-slate-800 border-slate-900 text-white'
+                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <Moon className="w-3.5 h-3.5 text-slate-400" />
+                    Habeen
                   </button>
                 </div>
               </div>
