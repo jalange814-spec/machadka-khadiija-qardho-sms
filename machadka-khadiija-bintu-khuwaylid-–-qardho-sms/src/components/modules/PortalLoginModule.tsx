@@ -79,9 +79,9 @@ export const PortalLoginModule: React.FC<PortalLoginModuleProps> = ({ onSuccess,
     'block text-[11px] font-bold tracking-[0.08em] uppercase text-slate-600 dark:text-slate-300 mb-2 ml-0.5';
 
   return (
-    <div className={`w-full max-w-[400px] mx-auto ${isModal ? '' : 'px-4 py-8'}`}>
+    <div className={`w-full max-w-[400px] mx-auto ${isModal ? '' : overPhoto ? 'py-2' : 'px-4 py-8'}`}>
       {/* Brand header */}
-      <div className="flex flex-col items-center text-center mb-7">
+      <div className={`flex flex-col items-center text-center mb-7 ${overPhoto ? 'lg:hidden' : ''}`}>
         <div className={`${overPhoto ? 'w-16 h-16 ring-2 ring-[#FCA700]/80' : 'w-14 h-14'} rounded-2xl bg-white dark:bg-slate-900 shadow-[0_6px_20px_-6px_rgba(15,40,80,0.25)] flex items-center justify-center mb-4 overflow-hidden`}>
           {settings.logoUrl ? (
             <img src={settings.logoUrl} alt="" referrerPolicy="no-referrer" className="w-10 h-10 object-contain" />
@@ -98,7 +98,7 @@ export const PortalLoginModule: React.FC<PortalLoginModuleProps> = ({ onSuccess,
       </div>
 
       {/* Card */}
-      <div className={`${overPhoto ? 'bg-white/95 backdrop-blur-sm shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]' : 'bg-white shadow-[0_10px_40px_-12px_rgba(15,40,80,0.18)]'} dark:bg-slate-900/95 rounded-2xl border border-slate-100 dark:border-slate-800 px-6 sm:px-7 pt-7 pb-8`}>
+      <div className={`${overPhoto ? 'bg-white/[0.97] backdrop-blur-xl shadow-[0_30px_80px_-20px_rgba(0,0,0,0.7)] ring-1 ring-white/40 border-t-4 border-t-[#FCA700]' : 'bg-white shadow-[0_10px_40px_-12px_rgba(15,40,80,0.18)]'} dark:bg-slate-900/95 rounded-2xl border border-slate-100 dark:border-slate-800 px-6 sm:px-7 pt-7 pb-8`}>
         <h2 className="text-[18px] font-semibold text-slate-900 dark:text-white">Ku soo dhawoow Machadka Khadiija</h2>
         <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
           Sign in with your credentials to access the dashboard.

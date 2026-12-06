@@ -25,7 +25,7 @@ import { SettingsModule } from './components/modules/SettingsModule';
 import { SupportModule } from './components/modules/SupportModule';
 import { StudentPortalModule } from './components/modules/StudentPortalModule';
 import { PortalLoginModule } from './components/modules/PortalLoginModule';
-import { LoginBackground } from './components/LoginBackground';
+import { LoginBackground, LoginHero } from './components/LoginBackground';
 import { PrintModal } from './components/modals/PrintModal';
 import { PortalLoginModal } from './components/modals/PortalLoginModal';
 import { ChangePasswordGate } from './components/common/ChangePasswordGate';
@@ -102,15 +102,20 @@ const AppContent: React.FC = () => {
             onClick={toggleTheme}
             type="button"
             title={theme === 'dark' ? 'Habka Maalinta (Day Mode)' : 'Habka Habeenka (Dark Mode)'}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/10 hover:bg-white/20 border border-white/25 backdrop-blur-md text-white transition-colors"
           >
-            {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
+            {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-white" />}
             <span>{theme === 'dark' ? 'Maalin' : 'Habeen'}</span>
           </button>
         </div>
 
-        <main className="relative z-10 flex-1 flex items-center justify-center">
-          <PortalLoginModule overPhoto />
+        <main className="relative z-10 flex-1 flex overflow-y-auto">
+          <div className="m-auto w-full max-w-[1180px] px-4 sm:px-8 py-6 lg:py-10 grid lg:grid-cols-[1fr_420px] gap-10 xl:gap-20 items-center">
+            <LoginHero />
+            <div className="w-full">
+              <PortalLoginModule overPhoto />
+            </div>
+          </div>
         </main>
 
         <PortalLoginModal />

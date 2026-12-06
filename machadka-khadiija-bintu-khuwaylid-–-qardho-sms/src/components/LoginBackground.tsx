@@ -1,64 +1,71 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
+import { GraduationCap, Users, CalendarCheck, Award, Wallet } from 'lucide-react';
+import { useApp } from '../context/AppContext';
 
-/** Sawirrada machadka ee ka muuqda gadaasha bogga login-ka (public/assets/campus). */
-const CAMPUS_PHOTOS = [
-  { src: '/assets/campus/01-machadka.jpg', caption: 'Dhismaha Machadka · Qardho', pos: 'center 60%' },
-  { src: '/assets/campus/02-qalin-jabin.jpg', caption: 'Xafladda Qalin-jabinta', pos: 'center 30%' },
-  { src: '/assets/campus/03-barxadda.jpg', caption: 'Barxadda Machadka', pos: 'center 30%' },
-  { src: '/assets/campus/04-ardayda.jpg', caption: 'Ardayda Qalin-jabisay', pos: 'center 25%' },
-  { src: '/assets/campus/05-shahaadooyin.jpg', caption: 'Shahaadooyinka Ardayda', pos: 'center 40%' },
-  { src: '/assets/campus/06-saf.jpg', caption: 'Maalinta Qalin-jabinta', pos: 'center 35%' },
+/** Sawirka machadka ee gadaasha bogga login-ka (public/assets/campus). */
+const CAMPUS_PHOTO = '/assets/campus/01-machadka.jpg';
+
+/** Hal sawir oo buuxa, si tartiib ah u dhaqaaqa, iyo midabka machadka oo khafiif ah. */
+export const LoginBackground: React.FC = () => (
+  <div className="absolute inset-0 overflow-hidden pointer-events-none select-none" aria-hidden="true">
+    <img
+      src={CAMPUS_PHOTO}
+      alt=""
+      decoding="async"
+      className="login-kenburns absolute inset-0 w-full h-full object-cover object-[center_60%]"
+    />
+    {/* Bidix: madow-cagaar si qoraalka hero-ga u muuqdo; midig: sawirku waa ifaya */}
+    <div className="absolute inset-0 bg-gradient-to-r from-[#031F1C]/90 via-[#062F2B]/55 to-[#062F2B]/20 dark:from-slate-950/95 dark:via-slate-950/70 dark:to-slate-950/40" />
+    <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#031F1C]/85 via-[#031F1C]/30 to-transparent" />
+    <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[#031F1C]/50 to-transparent" />
+    <style>{`
+      @keyframes loginKenBurns { from { transform: scale(1.02) translate3d(0,0,0); } to { transform: scale(1.12) translate3d(-1.5%, -1%, 0); } }
+      .login-kenburns { animation: loginKenBurns 28s ease-in-out infinite alternate; will-change: transform; }
+      @media (prefers-reduced-motion: reduce) { .login-kenburns { animation: none; } }
+    `}</style>
+  </div>
+);
+
+const FEATURES = [
+  { icon: Users, label: 'Ardayda' },
+  { icon: CalendarCheck, label: 'Xaadirinta' },
+  { icon: Award, label: 'Imtixaanada' },
+  { icon: Wallet, label: 'Maaliyadda' },
 ];
 
-const INTERVAL_MS = 7000;
-
-export const LoginBackground: React.FC = () => {
-  const [index, setIndex] = useState(0);
-  const [reduceMotion] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  );
-
-  useEffect(() => {
-    if (reduceMotion) return;
-    const t = window.setInterval(() => setIndex((i) => (i + 1) % CAMPUS_PHOTOS.length), INTERVAL_MS);
-    return () => window.clearInterval(t);
-  }, [reduceMotion]);
-
-  // Sawirka xiga hore u soo deji si isbeddelku u noqdo mid jilicsan
-  useEffect(() => {
-    const next = CAMPUS_PHOTOS[(index + 1) % CAMPUS_PHOTOS.length];
-    const img = new Image();
-    img.src = next.src;
-  }, [index]);
-
+/** Qoraalka weyn ee bidixda (desktop-ka oo kaliya). */
+export const LoginHero: React.FC = () => {
+  const { settings } = useApp();
   return (
-    <div className="absolute inset-0 overflow-hidden pointer-events-none select-none" aria-hidden="true">
-      {CAMPUS_PHOTOS.map((p, i) => (
-        <img
-          key={p.src}
-          src={p.src}
-          alt=""
-          loading={i === 0 ? 'eager' : 'lazy'}
-          decoding="async"
-          style={{ objectPosition: p.pos }}
-          className={`absolute inset-0 w-full h-full object-cover transition-[opacity,transform] ease-out ${
-            i === index ? 'opacity-100 scale-105 duration-[7000ms]' : 'opacity-0 scale-100 duration-[1500ms]'
-          }`}
-        />
-      ))}
-      {/* Midabka machadka: cagaar-madow si foomka iyo qoraalku u muuqdaan */}
-      <div className="absolute inset-0 bg-gradient-to-br from-[#062F2B]/90 via-[#00463F]/80 to-[#062F2B]/70 dark:from-slate-950/95 dark:via-[#062F2B]/90 dark:to-slate-950/85" />
-      <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#062F2B]/80 to-transparent" />
-      <div className="absolute left-5 bottom-4 hidden sm:flex items-center gap-2 text-[11px] font-semibold tracking-wide text-white/80">
-        <span className="w-6 h-[2px] bg-[#FCA700] rounded" />
-        <span>{CAMPUS_PHOTOS[index].caption}</span>
+    <div className="hidden lg:flex flex-col justify-center max-w-[560px] text-white">
+      <div className="w-24 h-24 rounded-full bg-white shadow-[0_12px_40px_-8px_rgba(0,0,0,0.6)] ring-4 ring-[#FCA700] flex items-center justify-center overflow-hidden mb-8">
+        {settings.logoUrl ? (
+          <img src={settings.logoUrl} alt="Astaanta machadka" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+        ) : (
+          <GraduationCap className="w-12 h-12 text-[#005A51]" />
+        )}
       </div>
-      <div className="absolute right-5 bottom-5 hidden sm:flex gap-1.5">
-        {CAMPUS_PHOTOS.map((p, i) => (
+      <p className="text-[12px] font-bold tracking-[0.28em] uppercase text-[#FBB72C] mb-4">Nidaamka Maamulka Dugsiga</p>
+      <h1 className="text-[44px] xl:text-[52px] font-extrabold leading-[1.08] drop-shadow-[0_4px_18px_rgba(0,0,0,0.45)]">
+        Machadka Khadiija
+        <br />
+        <span className="text-[#FCA700]">Bintu Khuwaylid</span>
+      </h1>
+      <p dir="rtl" lang="ar" className="mt-4 text-[20px] font-semibold text-white/90 leading-relaxed">
+        معهد خديجة بنت خويلد لعلوم الشرعية واللغة العربية – قرطو
+      </p>
+      <p className="mt-5 text-[16px] leading-relaxed text-white/80 max-w-[480px]">
+        Ardayda, xaadirinta, imtixaanada iyo maaliyadda machadka oo hal meel ku jira, si ammaan ah oo casri ah.
+      </p>
+      <div className="mt-8 flex flex-wrap gap-2.5">
+        {FEATURES.map(({ icon: Icon, label }) => (
           <span
-            key={p.src}
-            className={`h-1.5 rounded-full transition-all duration-500 ${i === index ? 'w-6 bg-[#FCA700]' : 'w-1.5 bg-white/50'}`}
-          />
+            key={label}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/10 border border-white/20 backdrop-blur-md text-[13px] font-semibold"
+          >
+            <Icon className="w-4 h-4 text-[#FCA700]" />
+            {label}
+          </span>
         ))}
       </div>
     </div>
