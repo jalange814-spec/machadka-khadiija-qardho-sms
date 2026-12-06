@@ -3,24 +3,23 @@ import { GraduationCap, Users, CalendarCheck, Award, Wallet } from 'lucide-react
 import { useApp } from '../context/AppContext';
 
 /** Sawirka machadka ee gadaasha bogga login-ka (public/assets/campus). */
-const CAMPUS_PHOTO = '/assets/campus/04-ardayda.jpg';
+const CAMPUS_PHOTO = '/assets/campus/00-collage.jpg';
 
-/** Hal sawir oo buuxa, si tartiib ah u dhaqaaqa, iyo midabka machadka oo khafiif ah. */
+/** Sawirka isku-dhafka ah ee machadka oo buuxa, iyo madow khafiif ah si foomku u soo baxo. */
 export const LoginBackground: React.FC = () => (
-  <div className="absolute inset-0 overflow-hidden pointer-events-none select-none" aria-hidden="true">
+  <div className="absolute inset-0 overflow-hidden pointer-events-none select-none bg-[#0B4A3F]" aria-hidden="true">
     <img
       src={CAMPUS_PHOTO}
       alt=""
       decoding="async"
-      className="login-kenburns absolute inset-0 w-full h-full object-cover object-[center_35%]"
+      className="login-kenburns absolute inset-0 w-full h-full object-cover object-center"
     />
-    {/* Bidix: madow-cagaar si qoraalka hero-ga u muuqdo; midig: sawirku waa ifaya */}
-    <div className="absolute inset-0 bg-gradient-to-r from-[#031F1C]/90 via-[#062F2B]/55 to-[#062F2B]/20 dark:from-slate-950/95 dark:via-slate-950/70 dark:to-slate-950/40" />
-    <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#031F1C]/85 via-[#031F1C]/30 to-transparent" />
-    <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[#031F1C]/50 to-transparent" />
+    <div className="absolute inset-0 bg-[#031F1C]/25 dark:bg-slate-950/55" />
+    <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgba(3,31,28,0.55)_100%)]" />
+    <div className="absolute inset-y-0 right-0 w-full lg:w-[48%] bg-gradient-to-l from-[#031F1C]/70 via-[#031F1C]/35 to-transparent" />
     <style>{`
-      @keyframes loginKenBurns { from { transform: scale(1.02) translate3d(0,0,0); } to { transform: scale(1.12) translate3d(-1.5%, -1%, 0); } }
-      .login-kenburns { animation: loginKenBurns 28s ease-in-out infinite alternate; will-change: transform; }
+      @keyframes loginKenBurns { from { transform: scale(1); } to { transform: scale(1.04); } }
+      .login-kenburns { animation: loginKenBurns 30s ease-in-out infinite alternate; will-change: transform; }
       @media (prefers-reduced-motion: reduce) { .login-kenburns { animation: none; } }
     `}</style>
   </div>

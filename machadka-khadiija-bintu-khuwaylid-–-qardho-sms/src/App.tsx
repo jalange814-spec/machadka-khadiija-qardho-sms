@@ -25,7 +25,7 @@ import { SettingsModule } from './components/modules/SettingsModule';
 import { SupportModule } from './components/modules/SupportModule';
 import { StudentPortalModule } from './components/modules/StudentPortalModule';
 import { PortalLoginModule } from './components/modules/PortalLoginModule';
-import { LoginBackground, LoginHero } from './components/LoginBackground';
+import { LoginBackground } from './components/LoginBackground';
 import { PrintModal } from './components/modals/PrintModal';
 import { PortalLoginModal } from './components/modals/PortalLoginModal';
 import { ChangePasswordGate } from './components/common/ChangePasswordGate';
@@ -110,9 +110,8 @@ const AppContent: React.FC = () => {
         </div>
 
         <main className="relative z-10 flex-1 flex overflow-y-auto">
-          <div className="m-auto w-full max-w-[1180px] px-4 sm:px-8 py-6 lg:py-10 grid lg:grid-cols-[1fr_420px] gap-10 xl:gap-20 items-center">
-            <LoginHero />
-            <div className="w-full">
+          <div className="m-auto w-full max-w-[1400px] px-4 sm:px-8 py-6 lg:py-10 flex justify-center lg:justify-end">
+            <div className="w-full max-w-[420px]">
               <PortalLoginModule overPhoto />
             </div>
           </div>
