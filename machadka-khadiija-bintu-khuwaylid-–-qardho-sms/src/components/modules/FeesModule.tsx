@@ -28,6 +28,7 @@ export const FeesModule: React.FC = () => {
   const {
     feeStructures,
     invoices,
+    deleteInvoicesBulk,
     payments,
     students,
     classes,
@@ -169,6 +170,10 @@ export const FeesModule: React.FC = () => {
   const batchFee = feeStructures.find((f) => f.id === batchForm.feeStructureId) || feeStructures[0];
   const batchAmount = Number(batchForm.amountOverride) > 0 ? Number(batchForm.amountOverride) : batchFee?.amount || 0;
   const batchBillable = batchForm.skipFree ? batchStudents.length - batchFreeCount : batchStudents.length;
+
+  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<Set<string>>(new Set());
+  const [confirmBulkInvoiceDelete, setConfirmBulkInvoiceDelete] = useState(false);
+  const canDeleteInvoices = currentRole === 'Super Admin' || currentRole === 'Administrator';
 
   const filteredInvoices = invoices.filter((inv) => {
     const student = students.find((s) => s.id === inv.studentId);
@@ -390,13 +395,88 @@ export const FeesModule: React.FC = () => {
                 <option value="Overdue">Dhaaftay (Overdue)</option>
               </select>
             </div>
+            {canDeleteInvoices && filteredInvoices.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmBulkInvoiceDelete(false);
+                  setSelectedInvoiceIds(new Set(filteredInvoices.map((i) => i.id)));
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold border border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Dooro dhammaan ({filteredInvoices.length})
+              </button>
+            )}
           </div>
+
+          {/* Bulk delete bar */}
+          {canDeleteInvoices && selectedInvoiceIds.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 p-3 rounded-xl text-xs">
+              <span className="font-bold text-rose-800 dark:text-rose-300">{selectedInvoiceIds.size} biil ayaa la doortay</span>
+              {confirmBulkInvoiceDelete ? (
+                <>
+                  <span className="text-rose-700 dark:text-rose-300">
+                    Ma hubtaa? Biilasha lacag lagu bixiyay lama tirtirayo.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deleteInvoicesBulk(Array.from(selectedInvoiceIds));
+                      setSelectedInvoiceIds(new Set());
+                      setConfirmBulkInvoiceDelete(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg font-bold text-white bg-rose-600 hover:bg-rose-700"
+                  >
+                    Haa, tirtir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBulkInvoiceDelete(false)}
+                    className="px-3 py-1.5 rounded-lg font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                  >
+                    Maya
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBulkInvoiceDelete(true)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold text-white bg-rose-600 hover:bg-rose-700"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Tirtir kuwa la doortay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedInvoiceIds(new Set())}
+                    className="px-3 py-1.5 rounded-lg font-semibold text-slate-600 dark:text-slate-300 underline"
+                  >
+                    Ka saar doorashada
+                  </button>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Invoices Table */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                  {canDeleteInvoices && (
+                    <th className="pl-4 py-3 w-8">
+                      <input
+                        type="checkbox"
+                        title="Dooro dhammaan (liiska hadda muuqda)"
+                        checked={filteredInvoices.length > 0 && filteredInvoices.every((i) => selectedInvoiceIds.has(i.id))}
+                        onChange={(e) => {
+                          setConfirmBulkInvoiceDelete(false);
+                          setSelectedInvoiceIds(e.target.checked ? new Set(filteredInvoices.map((i) => i.id)) : new Set());
+                        }}
+                        className="rounded border-slate-300 text-[#005A51]"
+                      />
+                    </th>
+                  )}
                   <th className="px-4 py-3">Biilka (Invoice ID)</th>
                   <th className="px-4 py-3">Ardayga (Student)</th>
                   <th className="px-3 py-3">Fahfaahinta</th>
@@ -413,6 +493,24 @@ export const FeesModule: React.FC = () => {
 
                   return (
                     <tr key={inv.id} className="hover:bg-slate-50/70 transition-colors">
+                      {canDeleteInvoices && (
+                        <td className="pl-4 py-3">
+                          <input
+                            type="checkbox"
+                            checked={selectedInvoiceIds.has(inv.id)}
+                            onChange={() => {
+                              setConfirmBulkInvoiceDelete(false);
+                              setSelectedInvoiceIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(inv.id)) next.delete(inv.id);
+                                else next.add(inv.id);
+                                return next;
+                              });
+                            }}
+                            className="rounded border-slate-300 text-[#005A51]"
+                          />
+                        </td>
+                      )}
                       <td className="px-4 py-3 font-mono-numbers font-bold text-[#005A51]">
                         {inv.id}
                       </td>

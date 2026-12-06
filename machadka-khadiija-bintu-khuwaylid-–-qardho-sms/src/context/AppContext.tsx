@@ -337,6 +337,7 @@ interface AppContextType {
   generateClassInvoices: (classId: string, feeStructureId: string, month: string, dueDate: string) => number;
   saveFeeStructure: (fee: Omit<FeeStructure, 'id'> & { id?: string }) => void;
   deleteFeeStructure: (id: string) => void;
+  deleteInvoicesBulk: (ids: string[]) => { deleted: number; skipped: number };
   generateInvoicesBulk: (opts: {
     feeStructureId: string;
     classIds: string[];
@@ -2316,6 +2317,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { created: newInvoices.length, skipped };
   };
 
+  /** Tirtir biilal badan. Biil lacag lagu bixiyay (ama rasiid leh) lama tirtiro si xisaabtu u saxnaato. */
+  const deleteInvoicesBulk = (ids: string[]) => {
+    const idSet = new Set(ids);
+    const withPayments = new Set(payments.map((p) => p.invoiceId));
+    const removable = invoices.filter((inv) => idSet.has(inv.id) && inv.paidAmount <= 0 && !withPayments.has(inv.id));
+    const skipped = ids.length - removable.length;
+    if (removable.length > 0) {
+      const removeSet = new Set(removable.map((i) => i.id));
+      setInvoices((prev) => {
+        const next = prev.filter((inv) => !removeSet.has(inv.id));
+        persistKv('invoices', next, 'DELETE', 'Fees & Invoices', `Waxaa la tirtiray ${removable.length} biil.`);
+        return next;
+      });
+    }
+    showToast(
+      `${removable.length} biil ayaa la tirtiray` +
+        (skipped ? `, ${skipped} lama tirtirin (lacag ayaa lagu bixiyay).` : '.')
+    );
+    return { deleted: removable.length, skipped };
+  };
+
   const generateClassInvoices = (classId: string, feeStructureId: string, month: string, dueDate: string) => {
     const fee = feeStructures.find((f) => f.id === feeStructureId);
     if (!fee) return 0;
@@ -2889,6 +2911,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         generateClassInvoices,
         saveFeeStructure,
         deleteFeeStructure,
+        deleteInvoicesBulk,
         generateInvoicesBulk,
         recordPayment,
         updatePayment,
