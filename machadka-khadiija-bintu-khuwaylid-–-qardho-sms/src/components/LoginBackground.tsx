@@ -3,7 +3,7 @@ import { GraduationCap, Users, CalendarCheck, Award, Wallet } from 'lucide-react
 import { useApp } from '../context/AppContext';
 
 /** Sawirka machadka ee gadaasha bogga login-ka (public/assets/campus). */
-const CAMPUS_PHOTO = '/assets/campus/01-machadka.jpg';
+const CAMPUS_PHOTO = '/assets/campus/04-ardayda.jpg';
 
 /** Hal sawir oo buuxa, si tartiib ah u dhaqaaqa, iyo midabka machadka oo khafiif ah. */
 export const LoginBackground: React.FC = () => (
@@ -12,7 +12,7 @@ export const LoginBackground: React.FC = () => (
       src={CAMPUS_PHOTO}
       alt=""
       decoding="async"
-      className="login-kenburns absolute inset-0 w-full h-full object-cover object-[center_60%]"
+      className="login-kenburns absolute inset-0 w-full h-full object-cover object-[center_35%]"
     />
     {/* Bidix: madow-cagaar si qoraalka hero-ga u muuqdo; midig: sawirku waa ifaya */}
     <div className="absolute inset-0 bg-gradient-to-r from-[#031F1C]/90 via-[#062F2B]/55 to-[#062F2B]/20 dark:from-slate-950/95 dark:via-slate-950/70 dark:to-slate-950/40" />
