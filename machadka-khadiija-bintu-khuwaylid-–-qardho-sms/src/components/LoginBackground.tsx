@@ -1,29 +1,71 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { GraduationCap, Users, CalendarCheck, Award, Wallet } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-/** Sawirka machadka ee gadaasha bogga login-ka (public/assets/campus). */
-const CAMPUS_PHOTO = '/assets/campus/00-collage.jpg';
+/** Sawirrada machadka ee gadaasha bogga login-ka (public/assets/campus), oo is-beddela. */
+const CAMPUS_PHOTOS = [
+  { src: '/assets/campus/00-collage.jpg', caption: 'Machadka Khadiija Bintu Khuwaylid · Qardho', pos: 'center' },
+  { src: '/assets/campus/07-wiilasha-shahaado.jpg', caption: 'Ardayda iyo Shahaadooyinkooda', pos: 'center 35%' },
+  { src: '/assets/campus/05-shahaadooyin.jpg', caption: 'Fasalka Qalin-jabisay', pos: 'center 55%' },
+  { src: '/assets/campus/08-gabdhaha.jpg', caption: 'Ardayda Gabdhaha', pos: 'center 40%' },
+  { src: '/assets/campus/04-ardayda.jpg', caption: 'Xafladda Qalin-jabinta', pos: 'center 45%' },
+  { src: '/assets/campus/02-qalin-jabin.jpg', caption: 'حفل التخرج · Maalinta Qalin-jabinta', pos: 'center 30%' },
+];
+const INTERVAL_MS = 7000;
 
-/** Sawirka isku-dhafka ah ee machadka oo buuxa, iyo madow khafiif ah si foomku u soo baxo. */
-export const LoginBackground: React.FC = () => (
-  <div className="absolute inset-0 overflow-hidden pointer-events-none select-none bg-[#0B4A3F]" aria-hidden="true">
-    <img
-      src={CAMPUS_PHOTO}
-      alt=""
-      decoding="async"
-      className="login-kenburns absolute inset-0 w-full h-full object-cover object-center"
-    />
-    <div className="absolute inset-0 bg-[#031F1C]/25 dark:bg-slate-950/55" />
-    <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgba(3,31,28,0.55)_100%)]" />
-    <div className="absolute inset-y-0 right-0 w-full lg:w-[48%] bg-gradient-to-l from-[#031F1C]/70 via-[#031F1C]/35 to-transparent" />
-    <style>{`
-      @keyframes loginKenBurns { from { transform: scale(1); } to { transform: scale(1.04); } }
-      .login-kenburns { animation: loginKenBurns 30s ease-in-out infinite alternate; will-change: transform; }
-      @media (prefers-reduced-motion: reduce) { .login-kenburns { animation: none; } }
-    `}</style>
-  </div>
-);
+/** Sawirro buuxa oo si tartiib ah isu beddela, iyo madow khafiif ah si foomku u soo baxo. */
+export const LoginBackground: React.FC = () => {
+  const [index, setIndex] = useState(0);
+  const [reduceMotion] = useState(
+    () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  );
+
+  useEffect(() => {
+    if (reduceMotion) return;
+    const t = window.setInterval(() => setIndex((i) => (i + 1) % CAMPUS_PHOTOS.length), INTERVAL_MS);
+    return () => window.clearInterval(t);
+  }, [reduceMotion]);
+
+  useEffect(() => {
+    const img = new Image();
+    img.src = CAMPUS_PHOTOS[(index + 1) % CAMPUS_PHOTOS.length].src;
+  }, [index]);
+
+  return (
+    <div className="absolute inset-0 overflow-hidden pointer-events-none select-none bg-[#0B4A3F]" aria-hidden="true">
+      {CAMPUS_PHOTOS.map((p, i) => (
+        <img
+          key={p.src}
+          src={p.src}
+          alt=""
+          decoding="async"
+          loading={i === 0 ? 'eager' : 'lazy'}
+          style={{ objectPosition: p.pos }}
+          className={`absolute inset-0 w-full h-full object-cover transition-[opacity,transform] ease-out ${
+            i === index ? 'opacity-100 scale-105 duration-[7500ms]' : 'opacity-0 scale-100 duration-[1600ms]'
+          }`}
+        />
+      ))}
+      <div className="absolute inset-0 bg-[#031F1C]/25 dark:bg-slate-950/55" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgba(3,31,28,0.55)_100%)]" />
+      <div className="absolute inset-y-0 right-0 w-full lg:w-[48%] bg-gradient-to-l from-[#031F1C]/70 via-[#031F1C]/35 to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#031F1C]/75 to-transparent" />
+      <div className="absolute left-5 bottom-4 hidden sm:flex items-center gap-2 text-[12px] font-semibold tracking-wide text-white/90 drop-shadow">
+        <span className="w-6 h-[2px] bg-[#FCA700] rounded" />
+        <span key={index} className="animate-[loginCap_.8s_ease-out]">{CAMPUS_PHOTOS[index].caption}</span>
+      </div>
+      <div className="absolute left-1/2 -translate-x-1/2 bottom-5 flex gap-1.5">
+        {CAMPUS_PHOTOS.map((p, i) => (
+          <span
+            key={p.src}
+            className={`h-1.5 rounded-full transition-all duration-500 ${i === index ? 'w-6 bg-[#FCA700]' : 'w-1.5 bg-white/55'}`}
+          />
+        ))}
+      </div>
+      <style>{`@keyframes loginCap { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }`}</style>
+    </div>
+  );
+};
 
 const FEATURES = [
   { icon: Users, label: 'Ardayda' },
