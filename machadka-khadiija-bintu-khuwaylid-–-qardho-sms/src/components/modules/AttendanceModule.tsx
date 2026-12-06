@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { AbsenceHistoryPanel } from './AbsenceHistoryPanel';
 import { AttendanceStatus, AttendanceRecord, StaffAttendanceRecord } from '../../types';
 import {
   Save,
@@ -48,7 +49,7 @@ export const AttendanceModule: React.FC = () => {
 
   const canAccessStaffAttendance = STAFF_ATTENDANCE_ALLOWED_ROLES.includes(currentRole);
 
-  const [activeTab, setActiveTab] = useState<'students' | 'staff'>('students');
+  const [activeTab, setActiveTab] = useState<'students' | 'history' | 'staff'>('students');
   const [selectedClassId, setSelectedClassId] = useState<string>(classes[0]?.id || 'CLS-1A');
 
   // Opened from a class on the teacher dashboard: jump straight to that class.
@@ -327,7 +328,7 @@ export const AttendanceModule: React.FC = () => {
         </div>
 
         {/* Staff Attendance tab strictly hidden for Teachers and Receptionists */}
-        {canAccessStaffAttendance && (
+        {(
           <div className="flex items-center gap-2">
             <div className="flex p-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs font-semibold">
               <button
@@ -343,6 +344,18 @@ export const AttendanceModule: React.FC = () => {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveTab('history')}
+                className={`px-3 py-1.5 rounded-md transition-colors ${
+                  activeTab === 'history'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Taariikhda Maqnaanshaha
+              </button>
+              {canAccessStaffAttendance && (
+              <button
+                type="button"
                 onClick={() => setActiveTab('staff')}
                 className={`px-3 py-1.5 rounded-md transition-colors ${
                   activeTab === 'staff'
@@ -352,10 +365,16 @@ export const AttendanceModule: React.FC = () => {
               >
                 Xaadirinta Shaqaalaha
               </button>
+              )}
             </div>
           </div>
         )}
       </div>
+
+      {/* TAB: ABSENCE HISTORY (maalmihii hore) */}
+      {activeTab === 'history' && (
+        <AbsenceHistoryPanel classes={teacherScopedClasses} students={students} attendance={attendance} />
+      )}
 
       {/* TAB 1: STUDENT ATTENDANCE */}
       {activeTab === 'students' && (
