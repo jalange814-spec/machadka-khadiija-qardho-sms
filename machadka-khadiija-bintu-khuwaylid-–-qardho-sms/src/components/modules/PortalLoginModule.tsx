@@ -11,13 +11,15 @@ import { User, Eye, EyeOff, Building2, GraduationCap, AlertCircle, Phone, Shield
 interface PortalLoginModuleProps {
   onSuccess?: () => void;
   isModal?: boolean;
+  /** Bogga login-ka oo sawirka machadka gadaal ka leh: qoraalka sare wuxuu noqonayaa cad */
+  overPhoto?: boolean;
 }
 
 /**
  * Login page: icon tile + system title, then a "Welcome Back" card with
  * Username, Password and School Code (checked on the server).
  */
-export const PortalLoginModule: React.FC<PortalLoginModuleProps> = ({ onSuccess, isModal = false }) => {
+export const PortalLoginModule: React.FC<PortalLoginModuleProps> = ({ onSuccess, isModal = false, overPhoto = false }) => {
   const { settings, loginTargetRole, setLoginTargetRole, authenticateUser } = useApp();
 
   const [identifier, setIdentifier] = useState('');
@@ -80,23 +82,23 @@ export const PortalLoginModule: React.FC<PortalLoginModuleProps> = ({ onSuccess,
     <div className={`w-full max-w-[400px] mx-auto ${isModal ? '' : 'px-4 py-8'}`}>
       {/* Brand header */}
       <div className="flex flex-col items-center text-center mb-7">
-        <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-900 shadow-[0_6px_20px_-6px_rgba(15,40,80,0.25)] flex items-center justify-center mb-4 overflow-hidden">
+        <div className={`${overPhoto ? 'w-16 h-16 ring-2 ring-[#FCA700]/80' : 'w-14 h-14'} rounded-2xl bg-white dark:bg-slate-900 shadow-[0_6px_20px_-6px_rgba(15,40,80,0.25)] flex items-center justify-center mb-4 overflow-hidden`}>
           {settings.logoUrl ? (
             <img src={settings.logoUrl} alt="" referrerPolicy="no-referrer" className="w-10 h-10 object-contain" />
           ) : (
             <GraduationCap className="w-7 h-7 text-[#005A51] dark:text-teal-400" />
           )}
         </div>
-        <h1 className="text-[22px] sm:text-[24px] font-semibold text-[#00463F] dark:text-teal-300 leading-tight">
+        <h1 className={`text-[22px] sm:text-[24px] font-semibold leading-tight ${overPhoto ? 'text-white drop-shadow' : 'text-[#00463F] dark:text-teal-300'}`}>
           School Management System
         </h1>
-        <p className="mt-2 text-[10px] sm:text-[11px] font-bold tracking-[0.14em] uppercase text-slate-500 dark:text-slate-400">
+        <p className={`mt-2 text-[10px] sm:text-[11px] font-bold tracking-[0.14em] uppercase ${overPhoto ? 'text-[#FBB72C]' : 'text-slate-500 dark:text-slate-400'}`}>
           Secure portal for school administration &amp; finance
         </p>
       </div>
 
       {/* Card */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-[0_10px_40px_-12px_rgba(15,40,80,0.18)] border border-slate-100 dark:border-slate-800 px-6 sm:px-7 pt-7 pb-8">
+      <div className={`${overPhoto ? 'bg-white/95 backdrop-blur-sm shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]' : 'bg-white shadow-[0_10px_40px_-12px_rgba(15,40,80,0.18)]'} dark:bg-slate-900/95 rounded-2xl border border-slate-100 dark:border-slate-800 px-6 sm:px-7 pt-7 pb-8`}>
         <h2 className="text-[18px] font-semibold text-slate-900 dark:text-white">Ku soo dhawoow Machadka Khadiija</h2>
         <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
           Sign in with your credentials to access the dashboard.
@@ -225,7 +227,7 @@ export const PortalLoginModule: React.FC<PortalLoginModuleProps> = ({ onSuccess,
 
       {/* Footer */}
       <div className="mt-6 text-center text-[12px] text-slate-500 dark:text-slate-400">
-        <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{settings.institutionName}</div>
+        <div className={`text-[11px] font-semibold ${overPhoto ? 'text-white/85' : 'text-slate-600 dark:text-slate-300'}`}>{settings.institutionName}</div>
       </div>
     </div>
   );

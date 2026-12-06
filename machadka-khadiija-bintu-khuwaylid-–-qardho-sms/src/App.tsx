@@ -25,6 +25,7 @@ import { SettingsModule } from './components/modules/SettingsModule';
 import { SupportModule } from './components/modules/SupportModule';
 import { StudentPortalModule } from './components/modules/StudentPortalModule';
 import { PortalLoginModule } from './components/modules/PortalLoginModule';
+import { LoginBackground } from './components/LoginBackground';
 import { PrintModal } from './components/modals/PrintModal';
 import { PortalLoginModal } from './components/modals/PortalLoginModal';
 import { ChangePasswordGate } from './components/common/ChangePasswordGate';
@@ -94,7 +95,8 @@ const AppContent: React.FC = () => {
   // If no user is logged in, enforce Login Gate so every user logs into their own account ONLY
   if (!currentUser) {
     return (
-      <div className="relative min-h-screen bg-[#F6F8FC] dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col font-sans transition-colors">
+      <div className="relative min-h-screen overflow-hidden bg-[#062F2B] text-slate-800 dark:text-slate-100 flex flex-col font-sans transition-colors">
+        <LoginBackground />
         <div className="relative z-10 flex justify-end px-4 pt-3">
           <button
             onClick={toggleTheme}
@@ -108,7 +110,7 @@ const AppContent: React.FC = () => {
         </div>
 
         <main className="relative z-10 flex-1 flex items-center justify-center">
-          <PortalLoginModule />
+          <PortalLoginModule overPhoto />
         </main>
 
         <PortalLoginModal />
