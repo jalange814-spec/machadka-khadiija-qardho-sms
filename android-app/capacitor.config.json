@@ -1,0 +1,13 @@
+{
+  "appId": "so.machadkakhadiija.sms",
+  "appName": "Machadka Khadiija",
+  "webDir": "www",
+  "server": {
+    "url": "https://machadka-khadiija-qardho-sms.vercel.app",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#062F2B"
+  }
+}
