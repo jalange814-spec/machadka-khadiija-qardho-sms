@@ -1,0 +1,17 @@
+{
+  "name": "Machadka Khadiija Bintu Khuwaylid – Qardho",
+  "short_name": "Machadka Khadiija",
+  "description": "Nidaamka Maamulka Dugsiga ee Machadka Khadiija Bintu Khuwaylid – Qardho",
+  "lang": "so",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#062F2B",
+  "theme_color": "#005A51",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
