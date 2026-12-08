@@ -1122,6 +1122,7 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
     leaveRequests: isHrRole ? leaveRequests : leaveRequests.filter((lr) => lr.staffId === user.linkedStaffId),
     payroll: isHrRole || isFinanceRole ? payroll : [],
     timetable,
+    timetableConfig: await getKv<unknown>('timetableConfig', null),
     announcements,
     tickets,
     auditLogs,
@@ -2813,6 +2814,7 @@ const STATE_KEY_WRITE_ROLES: Record<string, UserRole[]> = {
   leaveRequests: ['Super Admin', 'Administrator', 'HR Manager'],
   payroll: ['Super Admin', 'Administrator', 'Accountant', 'HR Manager'],
   timetable: ['Super Admin', 'Administrator', 'Academic Manager'],
+  timetableConfig: ['Super Admin', 'Administrator', 'Academic Manager'],
   announcements: ['Super Admin', 'Administrator', 'Academic Manager', 'Accountant', 'HR Manager', 'Receptionist'],
   tickets: ['Super Admin', 'Administrator', 'Academic Manager', 'Accountant', 'HR Manager', 'Receptionist'],
 };

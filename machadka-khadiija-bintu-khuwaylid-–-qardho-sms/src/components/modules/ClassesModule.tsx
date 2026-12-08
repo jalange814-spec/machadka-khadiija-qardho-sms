@@ -6,6 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { ProfileAvatar } from '../common/ProfileAvatar';
 import { getSubjectsForClass } from '../../utils/classSubjects';
+import { SubjectsManager } from './SubjectsManager';
 import { useApp } from '../../context/AppContext';
 import { SchoolClass, Subject, StudyShift } from '../../types';
 import {
@@ -31,9 +32,6 @@ export const ClassesModule: React.FC = () => {
     updateClass,
     deleteClass,
     subjects,
-    addSubject,
-    updateSubject,
-    deleteSubject,
     students,
     teachers,
     promoteStudents,
@@ -76,11 +74,9 @@ export const ClassesModule: React.FC = () => {
     clearNavigationIntent();
   }, [navigationIntent, canManageAcademics, clearNavigationIntent]);
   const [confirmDeleteClassId, setConfirmDeleteClassId] = useState<string | null>(null);
-  const [confirmDeleteSubjectId, setConfirmDeleteSubjectId] = useState<string | null>(null);
 
   // Modals
   const [isAddClassOpen, setIsAddClassOpen] = useState(false);
-  const [isAddSubjectOpen, setIsAddSubjectOpen] = useState(false);
 
   // Class Form
   const [classForm, setClassForm] = useState<{
@@ -101,17 +97,6 @@ export const ClassesModule: React.FC = () => {
     academicYear: settings.academicYear,
   });
 
-  // Subject Form
-  const [subjectForm, setSubjectForm] = useState({
-    code: 'QRN-201',
-    nameSomali: 'Tafsiirka Qur’aanka',
-    nameArabic: 'تفسير القرآن الكريم',
-    classId: classes[0]?.id || 'CLS-1A',
-    teacherId: teachers[0]?.id || 'TCH-01',
-    creditHours: 4,
-    maxMarks: 100,
-    passMarks: 50,
-  });
 
   // Batch Promotion State
   const [sourceClassId, setSourceClassId] = useState<string>(classes[0]?.id || '');
@@ -151,12 +136,6 @@ export const ClassesModule: React.FC = () => {
     setIsAddClassOpen(false);
   };
 
-  const handleSaveSubject = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canManageAcademics) return;
-    addSubject(subjectForm);
-    setIsAddSubjectOpen(false);
-  };
 
   return (
     <div className="space-y-5">
@@ -392,99 +371,7 @@ export const ClassesModule: React.FC = () => {
       )}
 
       {/* TAB 2: SUBJECTS VIEW */}
-      {activeTab === 'subjects' && (
-        <div className="space-y-4">
-          <div className="flex justify-between items-center">
-            <div className="text-xs text-slate-500">
-              Liiska maadooyinka manhajka Machadka Khadiija (Carabi, Diini & Maadi)
-            </div>
-            {canManageAcademics && (
-              <button
-                onClick={() => setIsAddSubjectOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#005A51] hover:bg-[#004841] rounded-lg shadow-xs"
-              >
-                <PlusCircle className="w-3.5 h-3.5" />
-                Ku Dar Maado Cusub
-              </button>
-            )}
-          </div>
-
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <th className="px-4 py-3">Koodhka (Code)</th>
-                  <th className="px-4 py-3">Magaca Maadada (Somali & Arabic)</th>
-                  <th className="px-3 py-3">Macallinka Dhiga</th>
-                  <th className="px-3 py-3 text-center">Saacadaha (Credits)</th>
-                  <th className="px-3 py-3 text-center">Max Marks</th>
-                  <th className="px-3 py-3 text-center">Baas-Galka (Pass)</th>
-                  {canManageAcademics && <th className="px-4 py-3 text-right">Ficil (Action)</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {subjects.map((s) => {
-                  const teacher = teachers.find((t) => t.id === s.teacherId);
-                  return (
-                    <tr key={s.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="px-4 py-3 font-mono-numbers font-bold text-[#005A51]">
-                        {s.code}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-bold text-slate-900">{s.nameSomali}</div>
-                        <div className="text-[11px] font-arabic text-amber-700">{s.nameArabic}</div>
-                      </td>
-                      <td className="px-3 py-3 font-medium text-slate-800">
-                        {teacher?.fullName || 'N/A'}
-                      </td>
-                      <td className="px-3 py-3 text-center font-mono-numbers text-slate-700">
-                        {s.creditHours} hrs/week
-                      </td>
-                      <td className="px-3 py-3 text-center font-mono-numbers font-semibold text-slate-800">
-                        {s.maxMarks}
-                      </td>
-                      <td className="px-3 py-3 text-center font-mono-numbers font-bold text-emerald-700">
-                        {s.passMarks}
-                      </td>
-                      {canManageAcademics && (
-                        <td className="px-4 py-3 text-right">
-                          {confirmDeleteSubjectId === s.id ? (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                onClick={() => {
-                                  deleteSubject(s.id);
-                                  setConfirmDeleteSubjectId(null);
-                                }}
-                                className="px-2 py-0.5 text-[10px] font-bold bg-red-600 text-white rounded"
-                              >
-                                Hubi
-                              </button>
-                              <button
-                                onClick={() => setConfirmDeleteSubjectId(null)}
-                                className="px-2 py-0.5 text-[10px] text-slate-600 bg-slate-100 rounded"
-                              >
-                                Maya
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              onClick={() => setConfirmDeleteSubjectId(s.id)}
-                              title="Tir maaddada"
-                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      {activeTab === 'subjects' && <SubjectsManager />}
 
       {/* TAB 3: BATCH PROMOTION WORKFLOW */}
       {activeTab === 'promotion' && (
@@ -738,112 +625,6 @@ export const ClassesModule: React.FC = () => {
         </div>
       )}
 
-      {/* Add Subject Modal */}
-      {isAddSubjectOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full border border-slate-200 p-5 space-y-4 text-xs">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-sm">Ku Dar Maado Cusub</h3>
-              <button onClick={() => setIsAddSubjectOpen(false)} className="text-slate-400 hover:text-slate-700">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveSubject} className="space-y-3">
-              <div>
-                <label className="block text-slate-600 font-medium mb-1">Magaca Soomaaliga: *</label>
-                <input
-                  type="text"
-                  required
-                  value={subjectForm.nameSomali}
-                  onChange={(e) => setSubjectForm({ ...subjectForm, nameSomali: e.target.value })}
-                  placeholder="tusaale: Xadiiska Nabiga"
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-600 font-medium mb-1">Magaca Carabiga (Arabic):</label>
-                <input
-                  type="text"
-                  value={subjectForm.nameArabic}
-                  onChange={(e) => setSubjectForm({ ...subjectForm, nameArabic: e.target.value })}
-                  placeholder="مثال: الحديث النبوي الشريف"
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg font-arabic"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-600 font-medium mb-1">Koodhka Maadada:</label>
-                  <input
-                    type="text"
-                    required
-                    value={subjectForm.code}
-                    onChange={(e) => setSubjectForm({ ...subjectForm, code: e.target.value })}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg font-mono-numbers"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-600 font-medium mb-1">Macallinka Dhigaya:</label>
-                  <select
-                    value={subjectForm.teacherId}
-                    onChange={(e) => setSubjectForm({ ...subjectForm, teacherId: e.target.value })}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg"
-                  >
-                    {teachers.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.fullName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-slate-600 font-medium mb-1">Saacadaha:</label>
-                  <input
-                    type="number"
-                    value={subjectForm.creditHours}
-                    onChange={(e) => setSubjectForm({ ...subjectForm, creditHours: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-600 font-medium mb-1">Max Marks:</label>
-                  <input
-                    type="number"
-                    value={subjectForm.maxMarks}
-                    onChange={(e) => setSubjectForm({ ...subjectForm, maxMarks: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-600 font-medium mb-1">Pass Marks:</label>
-                  <input
-                    type="number"
-                    value={subjectForm.passMarks}
-                    onChange={(e) => setSubjectForm({ ...subjectForm, passMarks: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsAddSubjectOpen(false)}
-                  className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
-                >
-                  Ka noqo
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 font-bold text-white bg-[#005A51] hover:bg-[#004841] rounded-lg"
-                >
-                  Keydi Maadada
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

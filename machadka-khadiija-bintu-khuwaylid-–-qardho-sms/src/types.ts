@@ -264,6 +264,19 @@ export interface TimetableSlot {
   roomNumber: string;
 }
 
+/** Dejinta jadwalka (sida aSc Timetables): maalmaha iyo casharada xilli kasta. */
+export interface TimetableShiftConfig {
+  periods: number;
+  /** Waqtiga cashar kasta, tusaale ["07:30 - 08:15", ...] (dhererku = periods) */
+  times: string[];
+}
+export interface TimetableConfig {
+  days: TimetableSlot['day'][];
+  shifts: Record<StudyShift, TimetableShiftConfig>;
+  /** Isla maadada hal maalin laba jeer ha lagu celin (haddii ay suurtagal tahay) */
+  avoidSameSubjectTwicePerDay: boolean;
+}
+
 export interface Announcement {
   id: string;
   title: string;

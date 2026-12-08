@@ -41,6 +41,7 @@ import {
   StaffLeaveRequest,
   PayrollRecord,
   TimetableSlot,
+  TimetableConfig,
   Announcement,
   SupportTicket,
   AuditLog,
@@ -268,6 +269,8 @@ interface AppContextType {
   addSubject: (subj: Omit<Subject, 'id'>) => void;
   updateSubject: (id: string, data: Partial<Subject>) => void;
   deleteSubject: (id: string) => void;
+  /** Kaydi liiska maadooyinka oo dhan hal mar (maado + fasallo badan) */
+  saveSubjectsBulk: (next: Subject[], action: AuditLog['action'], details: string) => void;
 
   // Teachers CRUD
   teachers: Teacher[];
@@ -378,6 +381,10 @@ interface AppContextType {
 
   // Timetable
   timetable: TimetableSlot[];
+  /** Beddel jadwalka oo dhan hal mar (generator / tafatir badan) */
+  replaceTimetable: (next: TimetableSlot[], details: string) => void;
+  timetableConfig: TimetableConfig | null;
+  saveTimetableConfig: (cfg: TimetableConfig) => void;
   addTimetableSlot: (slot: Omit<TimetableSlot, 'id'>) => { success: boolean; conflictMessage?: string };
   deleteTimetableSlot: (id: string) => void;
 
@@ -496,6 +503,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [leaveRequests, setLeaveRequests] = useState<StaffLeaveRequest[]>(initialLeaveRequests);
   const [payroll, setPayroll] = useState<PayrollRecord[]>(initialPayroll);
   const [timetable, setTimetable] = useState<TimetableSlot[]>(initialTimetableSlots);
+  const [timetableConfig, setTimetableConfig] = useState<TimetableConfig | null>(null);
   const [announcements, setAnnouncements] = useState<Announcement[]>(initialAnnouncements);
   const [tickets, setTickets] = useState<SupportTicket[]>(initialSupportTickets);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
@@ -625,6 +633,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (Array.isArray(data.leaveRequests)) setLeaveRequests(data.leaveRequests);
     if (Array.isArray(data.payroll)) setPayroll(data.payroll);
     if (Array.isArray(data.timetable)) setTimetable(data.timetable);
+    setTimetableConfig(data.timetableConfig && Array.isArray(data.timetableConfig.days) ? data.timetableConfig : null);
     if (Array.isArray(data.announcements)) setAnnouncements(data.announcements);
     if (Array.isArray(data.tickets)) setTickets(data.tickets);
     if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
@@ -1722,6 +1731,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('Maadada waa la cusboonaysiiyay.');
   };
 
+  const saveSubjectsBulk = (next: Subject[], action: AuditLog['action'], details: string) => {
+    setSubjects(next);
+    persistKv('subjects', next, action, 'Academics', details);
+  };
+
   const deleteSubject = (id: string) => {
     const subj = subjects.find((s) => s.id === id);
     setSubjects((prev) => {
@@ -2633,6 +2647,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true };
   };
 
+  const replaceTimetable = (next: TimetableSlot[], details: string) => {
+    setTimetable(next);
+    persistKv('timetable', next, 'UPDATE', 'Timetable', details);
+  };
+
+  const saveTimetableConfig = (cfg: TimetableConfig) => {
+    setTimetableConfig(cfg);
+    persistKv('timetableConfig', cfg, 'UPDATE', 'Timetable', 'Dejinta jadwalka (maalmaha & casharada) waa la beddelay');
+    showToast('Dejinta jadwalka waa la keydiyay.');
+  };
+
   const deleteTimetableSlot = (id: string) => {
     setTimetable((prev) => {
       const next = prev.filter((t) => t.id !== id);
@@ -2873,6 +2898,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addSubject,
         updateSubject,
         deleteSubject,
+        saveSubjectsBulk,
         teachers,
         addTeacher,
         updateTeacher,
@@ -2932,6 +2958,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payroll,
         generateMonthlyPayroll,
         timetable,
+        replaceTimetable,
+        timetableConfig,
+        saveTimetableConfig,
         addTimetableSlot,
         deleteTimetableSlot,
         announcements,
