@@ -8,6 +8,14 @@
     "cleartext": false
   },
   "android": {
-    "backgroundColor": "#062F2B"
+    "backgroundColor": "#062F2B",
+    "adjustMarginsForEdgeToEdge": "force"
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "DARK",
+      "backgroundColor": "#005A51"
+    }
   }
 }
