@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { ProfileAvatar } from '../common/ProfileAvatar';
+import { getSubjectsForClass } from '../../utils/classSubjects';
 import { useApp } from '../../context/AppContext';
 import { SchoolClass, Subject, StudyShift } from '../../types';
 import {
@@ -283,7 +284,7 @@ export const ClassesModule: React.FC = () => {
               .map((cls) => {
                 const enrolled = students.filter((s) => s.classId === cls.id).length;
                 const teacher = teachers.find((t) => t.id === cls.classTeacherId);
-                const classSubjects = subjects.filter((s) => s.classId === cls.id);
+                const classSubjects = getSubjectsForClass(subjects, classes, cls.id, { includeUnassigned: false });
                 const clsShift = cls.shift || 'Subax';
 
                 return (

@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { getSubjectsForClass } from '../../utils/classSubjects';
 import { useApp } from '../../context/AppContext';
 import { Examination, ExamMark } from '../../types';
 import { downloadCSV } from '../../utils/exportCsv';
@@ -140,12 +141,15 @@ export const ExamsModule: React.FC = () => {
   );
 
   // Subjects in selected class (or all subjects if not strictly filtered)
-  const classSubjects = subjects.filter(
-    (s) => !s.classId || s.classId === selectedClassId
-  );
+  const classSubjects = getSubjectsForClass(subjects, classes, selectedClassId);
 
   // The subject picker only offers the selected class's subjects.
-  const subjectsForClass = availableSubjects.filter((s) => !s.classId || s.classId === selectedClassId);
+  const subjectsForClass = (() => {
+    const forClass = getSubjectsForClass(availableSubjects, classes, selectedClassId);
+    // Macallinka: haddii maadooyinkiisa aysan fasalkan ku xirnayn, tus maadooyinka fasalka
+    if (forClass.length === 0 && availableSubjects !== subjects) return classSubjects;
+    return forClass;
+  })();
   useEffect(() => {
     if (subjectsForClass.length > 0 && !subjectsForClass.some((s) => s.id === selectedSubjectId)) {
       setSelectedSubjectId(subjectsForClass[0].id);
