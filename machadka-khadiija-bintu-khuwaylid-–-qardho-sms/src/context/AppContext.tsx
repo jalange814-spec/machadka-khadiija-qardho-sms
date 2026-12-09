@@ -446,6 +446,34 @@ function setStoredToken(token: string | null) {
   }
 }
 
+// ---- App-ka taleefanka (APK / iPhone Home Screen): ku xir marka laga baxo ----
+/** Muddada app-ku gadaal joogi karo (tusaale WhatsApp loo gudbay) ka hor inta aan la xirin. */
+const APP_LOCK_AFTER_MS = 60_000;
+const APP_SESSION_FLAG = STORAGE_PREFIX + 'app_session_open';
+
+function isInstalledApp(): boolean {
+  try {
+    const w = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean }; navigator: Navigator & { standalone?: boolean } };
+    if (/MachadkaKhadiijaApp/i.test(navigator.userAgent)) return true;
+    if (w.Capacitor?.isNativePlatform?.()) return true;
+    if (w.navigator.standalone) return true;
+    return window.matchMedia?.('(display-mode: standalone)').matches ?? false;
+  } catch {
+    return false;
+  }
+}
+
+// Marka app-ka si buuxda loo xiro oo dib loo furo (sessionStorage waa madhan): login cusub ayaa loo baahan yahay.
+(() => {
+  try {
+    if (!isInstalledApp()) return;
+    if (!sessionStorage.getItem(APP_SESSION_FLAG)) setStoredToken(null);
+    sessionStorage.setItem(APP_SESSION_FLAG, '1');
+  } catch {
+    // ignore
+  }
+})();
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -1672,6 +1700,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Waxaa lagaa saaray akoonka sababtoo ah muddo dheer oo aadan wax isticmaalin. Fadlan mar kale gal.'
     );
   };
+
+  // App-ka: haddii laga baxo (gadaal loo dhigo) in ka badan APP_LOCK_AFTER_MS, waa la xirayaa
+  const appLockRef = useRef<() => void>(() => {});
+  appLockRef.current = () => {
+    void logoutAccount('App-ka waa la xiray markii aad ka baxday. Fadlan mar kale gal.');
+  };
+  useEffect(() => {
+    if (!authToken || !isInstalledApp()) return;
+    let hiddenAt: number | null = null;
+    const onHide = () => {
+      if (hiddenAt === null) hiddenAt = Date.now();
+    };
+    const onShow = () => {
+      if (hiddenAt !== null && Date.now() - hiddenAt >= APP_LOCK_AFTER_MS) appLockRef.current();
+      hiddenAt = null;
+    };
+    const onVisibility = () => (document.visibilityState === 'hidden' ? onHide() : onShow());
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('pageshow', onShow);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('pageshow', onShow);
+    };
+  }, [authToken]);
 
   const logoutStudentPortal = async () => {
     await logoutAccount();
