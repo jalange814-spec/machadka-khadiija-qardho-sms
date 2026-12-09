@@ -41,7 +41,7 @@ jobs:
         run: npm run assets
 
       - name: App version (user-agent)
-        run: node -e "const f='capacitor.config.json';const c=require('./'+f);c.appendUserAgent='MachadkaKhadiijaApp/1.0.${{ github.run_number }}';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+        run: node scripts/set-version.cjs ${{ github.run_number }}
 
       - name: Sync
         run: npx cap sync android
