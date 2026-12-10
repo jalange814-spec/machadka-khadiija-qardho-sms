@@ -29,6 +29,9 @@ import {
   AlertCircle,
 } from 'lucide-react';
 
+/** Kaalinta fasalka (1aad, 2aad…) warqadaha natiijada: waa la qariyay codsiga maamulka. */
+const SHOW_CLASS_RANK = false;
+
 export const ExamsModule: React.FC = () => {
   const {
     exams,
@@ -537,7 +540,7 @@ export const ExamsModule: React.FC = () => {
   const rankedCount = rankInfo.count;
   const rankedStudents = classStudents
     .map((st) => ({ st, rank: rankInfo.rankOf.get(st.id) || 0 }))
-    .sort((a, b) => (a.rank || 9999) - (b.rank || 9999));
+    .sort((a, b) => (SHOW_CLASS_RANK ? (a.rank || 9999) - (b.rank || 9999) : 0));
 
   function combinedMarksFor(studentId: string): ExamMark[] {
     // Maadooyinka fasalka hadda oo kaliya (arday fasal kale laga soo wareejiyay: buundooyinkii hore lama labalaabo)
@@ -1067,7 +1070,7 @@ export const ExamsModule: React.FC = () => {
 
                     <div className="flex items-center justify-between gap-2">
                       <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm">{st.fullName}</h4>
-                      {rank > 0 && (
+                      {SHOW_CLASS_RANK && rank > 0 && (
                         <span
                           title="Kaalinta fasalka"
                           className={`shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full ${
@@ -1107,8 +1110,8 @@ export const ExamsModule: React.FC = () => {
                           student: st,
                           exam: reportExam,
                           marks: studentMarks,
-                          rank: rank || undefined,
-                          classSize: rankedCount,
+                          rank: SHOW_CLASS_RANK ? rank || undefined : undefined,
+                          classSize: SHOW_CLASS_RANK ? rankedCount : undefined,
                         })
                       }
                       className="py-2 px-2 bg-teal-50 dark:bg-teal-950/50 text-[#005A51] dark:text-teal-300 hover:bg-[#005A51] hover:text-white dark:hover:bg-teal-700 border border-teal-200 dark:border-teal-800 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 shadow-2xs"
