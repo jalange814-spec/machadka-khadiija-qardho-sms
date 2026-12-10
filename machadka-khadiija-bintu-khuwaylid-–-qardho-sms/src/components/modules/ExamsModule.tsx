@@ -8,6 +8,7 @@ import { getSubjectsForClass } from '../../utils/classSubjects';
 import { useApp } from '../../context/AppContext';
 import { Examination, ExamMark } from '../../types';
 import { downloadCSV } from '../../utils/exportCsv';
+import { SplitResultsImport } from './SplitResultsImport';
 import {
   Award,
   PlusCircle,
@@ -106,6 +107,9 @@ export const ExamsModule: React.FC = () => {
   const [isNewExamOpen, setIsNewExamOpen] = useState(false);
   const [editingExam, setEditingExam] = useState<Examination | null>(null);
   const [isCsvUploaderOpen, setIsCsvUploaderOpen] = useState(false);
+  const [isSplitImportOpen, setIsSplitImportOpen] = useState(false);
+  // Warqadaha natiijada: imtixaanno la isku daro (tusaale Bille + Final)
+  const [combineExamIds, setCombineExamIds] = useState<string[]>([]);
   const [confirmDeleteExamId, setConfirmDeleteExamId] = useState<string | null>(null);
 
   // New / Edit Exam Form
@@ -432,6 +436,41 @@ export const ExamsModule: React.FC = () => {
   };
 
   const selectedExam = exams.find((e) => e.id === selectedExamId);
+
+  // Warqadaha natiijada: hal imtixaan ama isugeynta dhowr (tusaale Bille 20 + Final 80 = 100)
+  const reportExamIds = (combineExamIds.length > 0 ? combineExamIds : [selectedExamId]).filter((id) =>
+    exams.some((e) => e.id === id)
+  );
+  const reportExams = exams.filter((e) => reportExamIds.includes(e.id));
+  const reportExam: Examination | undefined =
+    reportExams.length <= 1
+      ? reportExams[0] || selectedExam
+      : {
+          ...reportExams[reportExams.length - 1],
+          id: reportExamIds.join('+'),
+          title: reportExams.map((e) => e.title).join(' + '),
+          term: 'Isugeyn',
+          maxMarks: reportExams.reduce((n, e) => n + (e.maxMarks || 100), 0),
+        };
+  const combinedMarksFor = (studentId: string): ExamMark[] => {
+    const rows = marks.filter((m) => m.studentId === studentId && reportExamIds.includes(m.examId));
+    if (reportExamIds.length <= 1) return rows;
+    const bySubject = new Map<string, ExamMark>();
+    rows.forEach((m) => {
+      const cur = bySubject.get(m.subjectId);
+      if (!cur) bySubject.set(m.subjectId, { ...m, examId: reportExamIds.join('+'), remarks: '' });
+      else
+        bySubject.set(m.subjectId, {
+          ...cur,
+          marksObtained: Math.round((cur.marksObtained + m.marksObtained) * 10) / 10,
+          maxMarks: cur.maxMarks + m.maxMarks,
+        });
+    });
+    return [...bySubject.values()].map((m) => ({
+      ...m,
+      grade: calculateGrade(m.maxMarks > 0 ? (m.marksObtained / m.maxMarks) * 100 : 0),
+    }));
+  };
   const selectedClass = classes.find((c) => c.id === selectedClassId);
   const selectedSubject = subjects.find((s) => s.id === selectedSubjectId);
 
@@ -702,6 +741,15 @@ export const ExamsModule: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2">
+                {!isTeacher && (
+                  <button
+                    onClick={() => setIsSplitImportOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors shadow-2xs"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-amber-700" />
+                    Bille + Final (u kala jabi)
+                  </button>
+                )}
                 <button
                   onClick={() => setIsCsvUploaderOpen(true)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/50 hover:bg-teal-100 dark:hover:bg-teal-900/60 border border-teal-200 dark:border-teal-800 rounded-lg transition-colors shadow-2xs"
@@ -827,7 +875,30 @@ export const ExamsModule: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col items-stretch sm:items-end gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-slate-500">Imtixaanka (isugeyn):</span>
+                {exams.map((ex) => {
+                  const on = reportExamIds.includes(ex.id);
+                  return (
+                    <button
+                      key={ex.id}
+                      type="button"
+                      onClick={() =>
+                        setCombineExamIds(on ? reportExamIds.filter((x) => x !== ex.id) : [...reportExamIds, ex.id])
+                      }
+                      className={`px-2 py-1 rounded-full border text-[11px] font-semibold ${
+                        on
+                          ? 'bg-[#005A51] text-white border-[#005A51]'
+                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {ex.title}
+                      {ex.maxMarks && ex.maxMarks !== 100 ? ` (/${ex.maxMarks})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
               <select
                 value={selectedClassId}
                 onChange={(e) => setSelectedClassId(e.target.value)}
@@ -844,9 +915,7 @@ export const ExamsModule: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {classStudents.map((st) => {
-              const studentMarks = marks.filter(
-                (m) => m.studentId === st.id && m.examId === selectedExamId
-              );
+              const studentMarks = combinedMarksFor(st.id);
               const totalObtained = studentMarks.reduce((sum, m) => sum + m.marksObtained, 0);
               const totalMax = studentMarks.reduce((sum, m) => sum + m.maxMarks, 0);
               const percentage = totalMax > 0 ? Math.round((totalObtained / totalMax) * 100) : 0;
@@ -894,7 +963,7 @@ export const ExamsModule: React.FC = () => {
                         openPrint({
                           type: 'report_card',
                           student: st,
-                          exam: selectedExam,
+                          exam: reportExam,
                           marks: studentMarks,
                         })
                       }
@@ -908,7 +977,7 @@ export const ExamsModule: React.FC = () => {
                         openPrint({
                           type: 'exam_certificate',
                           student: st,
-                          exam: selectedExam,
+                          exam: reportExam,
                           marks: studentMarks,
                         })
                       }
@@ -1198,6 +1267,10 @@ export const ExamsModule: React.FC = () => {
             ))}
           </div>
         </div>
+      )}
+
+      {isSplitImportOpen && (
+        <SplitResultsImport defaultClassId={selectedClassId} onClose={() => setIsSplitImportOpen(false)} />
       )}
 
       {/* CSV MARKS UPLOADER MODAL */}

@@ -325,6 +325,8 @@ interface AppContextType {
   // Exams & Marks
   exams: Examination[];
   addExam: (exam: Omit<Examination, 'id'>) => void;
+  /** Abuur imtixaanno badan hal mar; wuxuu soo celiyaa aqoonsiyadooda (ids) */
+  addExams: (list: Omit<Examination, 'id'>[]) => string[];
   updateExam: (id: string, data: Partial<Examination>) => void;
   deleteExam: (id: string) => void;
 
@@ -2223,6 +2225,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [apiFetch, fetchAuditLogs, showToast]
   );
 
+  const addExams = (list: Omit<Examination, 'id'>[]): string[] => {
+    let nextNum = exams.reduce((mx, e) => {
+      const m = e.id.match(/(\d+)$/);
+      return m ? Math.max(mx, parseInt(m[1], 10)) : mx;
+    }, 0);
+    const created = list.map((examData) => ({ ...examData, id: `EXAM-${String(++nextNum).padStart(2, '0')}` }));
+    if (created.length === 0) return [];
+    setExams((prev) => {
+      const next = [...prev, ...created];
+      persistKv('exams', next, 'CREATE', 'Examinations', `Imtixaanno cusub: ${created.map((e) => e.title).join(', ')}`);
+      return next;
+    });
+    return created.map((e) => e.id);
+  };
+
   const addExam = (examData: Omit<Examination, 'id'>) => {
     const nextNum =
       exams.reduce((mx, e) => {
@@ -2979,6 +2996,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteExamCardRecord,
         exams,
         addExam,
+        addExams,
         updateExam,
         deleteExam,
         marks,
