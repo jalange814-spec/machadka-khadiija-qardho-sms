@@ -69,6 +69,12 @@ fs.writeFileSync(
           continue: true,
         },
         { src: '^/api(?:/.*)?$', dest: '/api' },
+        // Bogga (index.html) ha la kaydin (cache): app-ka iyo browser-ku had iyo jeer ha helaan nooca ugu dambeeyay
+        {
+          src: '^/(?!assets/)(?!api)(?!icons/)(.*)$',
+          headers: { 'cache-control': 'no-cache, no-store, must-revalidate' },
+          continue: true,
+        },
         { handle: 'filesystem' },
         { src: '^/(.*)$', dest: '/index.html' },
       ],

@@ -30,6 +30,7 @@ import { PrintModal } from './components/modals/PrintModal';
 import { PortalLoginModal } from './components/modals/PortalLoginModal';
 import { ChangePasswordGate } from './components/common/ChangePasswordGate';
 import { AppUpdateBanner } from './components/common/AppUpdateBanner';
+import { UpdateChecker } from './components/common/UpdateChecker';
 import { canAccessModule, getDefaultModuleForRole } from './utils/rbac';
 import { CheckCircle2, Sun, Moon, ShieldAlert, X } from 'lucide-react';
 
@@ -199,6 +200,7 @@ export default function App() {
     <AppProvider>
       <AppContent />
       <AppUpdateBanner />
+      <UpdateChecker />
     </AppProvider>
   );
 }
