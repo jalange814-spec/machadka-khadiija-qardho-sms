@@ -453,7 +453,14 @@ export const ExamsModule: React.FC = () => {
           maxMarks: reportExams.reduce((n, e) => n + (e.maxMarks || 100), 0),
         };
   const combinedMarksFor = (studentId: string): ExamMark[] => {
-    const rows = marks.filter((m) => m.studentId === studentId && reportExamIds.includes(m.examId));
+    // Maadooyinka fasalka hadda oo kaliya (arday fasal kale laga soo wareejiyay: buundooyinkii hore lama labalaabo)
+    const classSubjectIds = new Set(classSubjects.map((sub) => sub.id));
+    const rows = marks.filter(
+      (m) =>
+        m.studentId === studentId &&
+        reportExamIds.includes(m.examId) &&
+        (classSubjectIds.size === 0 || classSubjectIds.has(m.subjectId))
+    );
     if (reportExamIds.length <= 1) return rows;
     const bySubject = new Map<string, ExamMark>();
     rows.forEach((m) => {
