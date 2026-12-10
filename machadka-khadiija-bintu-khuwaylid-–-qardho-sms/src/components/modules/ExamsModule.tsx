@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { autoRemark } from '../../utils/autoRemark';
 import React, { useState, useEffect, useRef } from 'react';
 import { getSubjectsForClass } from '../../utils/classSubjects';
 import { useApp } from '../../context/AppContext';
@@ -200,7 +201,10 @@ export const ExamsModule: React.FC = () => {
           m.subjectId === selectedSubjectId
       );
       if (existing) {
-        scores[st.id] = { score: existing.marksObtained, remarks: existing.remarks || '' };
+        scores[st.id] = {
+          score: existing.marksObtained,
+          remarks: existing.remarks || autoRemark(existing.marksObtained, existing.maxMarks || getMaxFor(selectedSubjectId)),
+        };
       } else {
         scores[st.id] = { score: defaultScoreFor(selectedSubjectId), remarks: 'Dadaal wacan' };
       }
@@ -253,7 +257,7 @@ export const ExamsModule: React.FC = () => {
         marksObtained: score,
         maxMarks: max,
         grade: gradeFor(score, max),
-        remarks: localScores[s.id]?.remarks || 'Dadaal wacan',
+        remarks: localScores[s.id]?.remarks || autoRemark(score, max),
       };
     });
 

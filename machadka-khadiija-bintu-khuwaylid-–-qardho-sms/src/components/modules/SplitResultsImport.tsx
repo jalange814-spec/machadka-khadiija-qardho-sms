@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { autoRemark } from '../../utils/autoRemark';
 import { useApp } from '../../context/AppContext';
 import { ExamMark, Student, Subject } from '../../types';
 import { getSubjectsForClass } from '../../utils/classSubjects';
@@ -217,7 +218,7 @@ export const SplitResultsImport: React.FC<Props> = ({ defaultClassId, onClose })
           marksObtained: b,
           maxMarks: billeMax,
           grade: grade(b, billeMax),
-          remarks: '',
+          remarks: autoRemark(b, billeMax),
         });
         out.push({
           id: `MRK-SPL-${stamp}-${++n}`,
@@ -227,7 +228,7 @@ export const SplitResultsImport: React.FC<Props> = ({ defaultClassId, onClose })
           marksObtained: f,
           maxMarks: finalMax,
           grade: grade(f, finalMax),
-          remarks: '',
+          remarks: autoRemark(f, finalMax),
         });
       });
     });

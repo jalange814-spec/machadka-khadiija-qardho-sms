@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { autoRemark } from '../../utils/autoRemark';
 import React, { useState, useEffect, useRef } from 'react';
 import { ProfileAvatar } from '../common/ProfileAvatar';
 import {
@@ -933,7 +934,7 @@ export const PrintModal: React.FC = () => {
                               </span>
                             </td>
                             <td className="border border-slate-200 px-3 py-1.5 text-[11px] text-slate-600">
-                              {m.remarks}
+                              {m.remarks || autoRemark(m.marksObtained, m.maxMarks || 100)}
                             </td>
                           </tr>
                         );
