@@ -100,6 +100,9 @@ export interface PrintModalData {
   staff?: StaffMember;
   payslip?: PayrollRecord;
   classId?: string;
+  /** Warqadda natiijada: kaalinta ardayga ee fasalka iyo tirada ardayda */
+  rank?: number;
+  classSize?: number;
 }
 
 export interface AuditLogFilters {

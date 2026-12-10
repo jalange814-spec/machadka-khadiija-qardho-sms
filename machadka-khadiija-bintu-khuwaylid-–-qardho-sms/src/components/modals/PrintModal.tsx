@@ -222,7 +222,7 @@ export const PrintModal: React.FC = () => {
     }
   };
 
-  const { type, invoice, payment, exam, marks, staff, payslip, classId } = printModal;
+  const { type, invoice, payment, exam, marks, staff, payslip, classId, rank, classSize } = printModal;
   const student = liveStudent;
 
   const currentClass = classes.find((c) => c.id === (student?.classId || classId));
@@ -967,6 +967,14 @@ export const PrintModal: React.FC = () => {
                           Gudbay (Passed)
                         </td>
                       </tr>
+                      {rank ? (
+                        <tr className="bg-amber-50 font-bold">
+                          <td className="border border-slate-200 px-3 py-2">Kaalinta Fasalka (Class Position):</td>
+                          <td colSpan={4} className="border border-slate-200 px-3 py-2 text-center text-amber-800 text-sm">
+                            {rank}aad ee {classSize} arday
+                          </td>
+                        </tr>
+                      ) : null}
                     </tfoot>
                   )}
                 </table>

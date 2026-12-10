@@ -456,7 +456,28 @@ export const ExamsModule: React.FC = () => {
           term: 'Isugeyn',
           maxMarks: reportExams.reduce((n, e) => n + (e.maxMarks || 100), 0),
         };
-  const combinedMarksFor = (studentId: string): ExamMark[] => {
+  // Kaalinta fasalka: boqolkiiba isugeynta (arday aan buundo lahayn kaalin ma helo)
+  const rankInfo = (() => {
+    const rows = classStudents.map((st) => {
+      const ms = combinedMarksFor(st.id);
+      const max = ms.reduce((n, m) => n + m.maxMarks, 0);
+      const got = ms.reduce((n, m) => n + m.marksObtained, 0);
+      return { st, pct: max > 0 ? got / max : -1, got };
+    });
+    const scored = rows.filter((r) => r.pct >= 0).sort((a, b) => b.pct - a.pct || b.got - a.got);
+    const rankOf = new Map<string, number>();
+    scored.forEach((r, i) => {
+      const prev = scored[i - 1];
+      rankOf.set(r.st.id, prev && prev.pct === r.pct ? rankOf.get(prev.st.id)! : i + 1);
+    });
+    return { rankOf, count: scored.length };
+  })();
+  const rankedCount = rankInfo.count;
+  const rankedStudents = classStudents
+    .map((st) => ({ st, rank: rankInfo.rankOf.get(st.id) || 0 }))
+    .sort((a, b) => (a.rank || 9999) - (b.rank || 9999));
+
+  function combinedMarksFor(studentId: string): ExamMark[] {
     // Maadooyinka fasalka hadda oo kaliya (arday fasal kale laga soo wareejiyay: buundooyinkii hore lama labalaabo)
     const classSubjectIds = new Set(classSubjects.map((sub) => sub.id));
     const rows = marks.filter(
@@ -925,7 +946,7 @@ export const ExamsModule: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {classStudents.map((st) => {
+            {rankedStudents.map(({ st, rank }) => {
               const studentMarks = combinedMarksFor(st.id);
               const totalObtained = studentMarks.reduce((sum, m) => sum + m.marksObtained, 0);
               const totalMax = studentMarks.reduce((sum, m) => sum + m.maxMarks, 0);
@@ -952,7 +973,25 @@ export const ExamsModule: React.FC = () => {
                       </span>
                     </div>
 
-                    <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm">{st.fullName}</h4>
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm">{st.fullName}</h4>
+                      {rank > 0 && (
+                        <span
+                          title="Kaalinta fasalka"
+                          className={`shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                            rank === 1
+                              ? 'bg-amber-400 text-amber-950'
+                              : rank === 2
+                              ? 'bg-slate-300 text-slate-800'
+                              : rank === 3
+                              ? 'bg-orange-300 text-orange-950'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          Kaalinta {rank}aad / {rankedCount}
+                        </span>
+                      )}
+                    </div>
 
                     <div className="my-3 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-lg border border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
                       <div>
@@ -976,6 +1015,8 @@ export const ExamsModule: React.FC = () => {
                           student: st,
                           exam: reportExam,
                           marks: studentMarks,
+                          rank: rank || undefined,
+                          classSize: rankedCount,
                         })
                       }
                       className="py-2 px-2 bg-teal-50 dark:bg-teal-950/50 text-[#005A51] dark:text-teal-300 hover:bg-[#005A51] hover:text-white dark:hover:bg-teal-700 border border-teal-200 dark:border-teal-800 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 shadow-2xs"
