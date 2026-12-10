@@ -230,8 +230,18 @@ export const ExamsModule: React.FC = () => {
     setMatrixScores(matrix);
   }, [selectedExamId, selectedClassId, students, marks, subjects, exams]);
 
+  // Isbeddellada aan weli la keydin (arday / unug). Keydinta guud waxay keydisaa oo kaliya
+  // kuwa la beddelay iyo kuwa hore buundo u lahaa, si buundooyinka caadiga ah (default) aysan u qormin.
+  const [dirtyEntry, setDirtyEntry] = useState<Set<string>>(new Set());
+  const [dirtyMatrix, setDirtyMatrix] = useState<Set<string>>(new Set());
+  useEffect(() => setDirtyEntry(new Set()), [selectedExamId, selectedClassId, selectedSubjectId]);
+  useEffect(() => setDirtyMatrix(new Set()), [selectedExamId, selectedClassId]);
+  const hasMark = (studentId: string, subjectId: string) =>
+    marks.some((m) => m.examId === selectedExamId && m.studentId === studentId && m.subjectId === subjectId);
+
   const handleScoreChange = (studentId: string, val: string) => {
     const num = Math.min(getMaxFor(selectedSubjectId), Math.max(0, Number(val) || 0));
+    setDirtyEntry((prev) => new Set(prev).add(studentId));
     setLocalScores((prev) => ({
       ...prev,
       [studentId]: { ...prev[studentId], score: num },
@@ -239,33 +249,53 @@ export const ExamsModule: React.FC = () => {
   };
 
   const handleRemarksChange = (studentId: string, remarks: string) => {
+    setDirtyEntry((prev) => new Set(prev).add(studentId));
     setLocalScores((prev) => ({
       ...prev,
       [studentId]: { ...prev[studentId], remarks },
     }));
   };
 
-  const handleSaveMarks = () => {
-    const newMarks: ExamMark[] = classStudents.map((s, index) => {
-      const score = localScores[s.id]?.score ?? defaultScoreFor(selectedSubjectId);
-      const max = getMaxFor(selectedSubjectId);
-      return {
-        id: `MRK-${Date.now().toString().slice(-4)}${index}`,
-        examId: selectedExamId,
-        studentId: s.id,
-        subjectId: selectedSubjectId,
-        marksObtained: score,
-        maxMarks: max,
-        grade: gradeFor(score, max),
-        remarks: localScores[s.id]?.remarks || autoRemark(score, max),
-      };
-    });
+  const entryMarkFor = (s: { id: string }, index: number): ExamMark => {
+    const score = localScores[s.id]?.score ?? defaultScoreFor(selectedSubjectId);
+    const max = getMaxFor(selectedSubjectId);
+    return {
+      id: `MRK-${Date.now().toString(36)}-${index}`,
+      examId: selectedExamId,
+      studentId: s.id,
+      subjectId: selectedSubjectId,
+      marksObtained: score,
+      maxMarks: max,
+      grade: gradeFor(score, max),
+      remarks: localScores[s.id]?.remarks || autoRemark(score, max),
+    };
+  };
 
-    saveMarksBatch(newMarks);
+  // Keydi hal arday oo kaliya
+  const handleSaveOneEntry = (studentId: string) => {
+    const st = classStudents.find((s) => s.id === studentId);
+    if (!st) return;
+    saveMarksBatch([entryMarkFor(st, 0)]);
+    setDirtyEntry((prev) => {
+      const n = new Set(prev);
+      n.delete(studentId);
+      return n;
+    });
+  };
+
+  const handleSaveMarks = () => {
+    const targets = classStudents.filter((s) => dirtyEntry.has(s.id) || hasMark(s.id, selectedSubjectId));
+    if (targets.length === 0) {
+      showToast('Wax isbeddel ah lama samayn. Geli buundooyinka marka hore.');
+      return;
+    }
+    setDirtyEntry(new Set());
+    saveMarksBatch(targets.map((s, i) => entryMarkFor(s, i)));
   };
 
   const handleMatrixCellChange = (studentId: string, subjectId: string, val: string) => {
     const num = Math.min(getMaxFor(subjectId), Math.max(0, Number(val) || 0));
+    setDirtyMatrix((prev) => new Set(prev).add(`${studentId}|${subjectId}`));
     setMatrixScores((prev) => ({
       ...prev,
       [studentId]: {
@@ -280,6 +310,7 @@ export const ExamsModule: React.FC = () => {
     let counter = 0;
     classStudents.forEach((st) => {
       classSubjects.forEach((sub) => {
+        if (!dirtyMatrix.has(`${st.id}|${sub.id}`) && !hasMark(st.id, sub.id)) return;
         const score = matrixScores[st.id]?.[sub.id] ?? defaultScoreFor(sub.id);
         const max = getMaxFor(sub.id);
         allMarksToSave.push({
@@ -290,12 +321,43 @@ export const ExamsModule: React.FC = () => {
           marksObtained: score,
           maxMarks: max,
           grade: gradeFor(score, max),
-          remarks: score >= max * 0.5 ? 'Gudbay' : 'Haray',
+          remarks: autoRemark(score, max),
         });
       });
     });
 
+    if (allMarksToSave.length === 0) {
+      showToast('Wax isbeddel ah lama samayn. Geli buundooyinka marka hore.');
+      return;
+    }
+    setDirtyMatrix(new Set());
     uploadStudentMarksBulk(allMarksToSave);
+  };
+
+  // Keydi safka hal arday oo kaliya (maadooyinka la beddelay ama hore buundo u lahaa)
+  const handleSaveMatrixRow = (studentId: string) => {
+    const rows: ExamMark[] = [];
+    classSubjects.forEach((sub, i) => {
+      if (!dirtyMatrix.has(`${studentId}|${sub.id}`) && !hasMark(studentId, sub.id)) return;
+      const score = matrixScores[studentId]?.[sub.id] ?? defaultScoreFor(sub.id);
+      const max = getMaxFor(sub.id);
+      rows.push({
+        id: `MRK-ROW-${Date.now().toString(36)}-${i}`,
+        examId: selectedExamId,
+        studentId,
+        subjectId: sub.id,
+        marksObtained: score,
+        maxMarks: max,
+        grade: gradeFor(score, max),
+        remarks: autoRemark(score, max),
+      });
+    });
+    if (rows.length === 0) {
+      showToast('Ardaygan wax isbeddel ah laguma samayn.');
+      return;
+    }
+    saveMarksBatch(rows);
+    setDirtyMatrix((prev) => new Set([...prev].filter((k) => !k.startsWith(`${studentId}|`))));
   };
 
   // CSV Template download
@@ -655,6 +717,7 @@ export const ExamsModule: React.FC = () => {
                     <th className="px-4 py-3 text-center">Buundada (0-{getMaxFor(selectedSubjectId)})</th>
                     <th className="px-4 py-3 text-center">Darajada (Grade)</th>
                     <th className="px-4 py-3">Faallo (Remarks)</th>
+                    <th className="px-3 py-3 text-center w-24">Kaydi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -706,6 +769,20 @@ export const ExamsModule: React.FC = () => {
                             placeholder="Faallo..."
                             className="w-full px-2.5 py-1 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200 focus:bg-white dark:focus:bg-slate-800 focus:outline-hidden focus:ring-1 focus:ring-[#005A51]"
                           />
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleSaveOneEntry(student.id)}
+                            title="Keydi ardaygan oo kaliya"
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                              dirtyEntry.has(student.id)
+                                ? 'bg-[#FCA700] text-slate-900 border-[#E69500] hover:bg-[#E69500]'
+                                : 'bg-teal-50 dark:bg-teal-950/40 text-[#005A51] dark:text-teal-300 border-teal-200 dark:border-teal-800 hover:bg-teal-100'
+                            }`}
+                          >
+                            <Save className="w-3 h-3" /> Kaydi
+                          </button>
                         </td>
                       </tr>
                     );
@@ -820,6 +897,7 @@ export const ExamsModule: React.FC = () => {
                     <th className="px-3 py-2 text-center font-bold bg-slate-200/60 dark:bg-slate-700/60 min-w-[60px]">
                       %
                     </th>
+                    <th className="px-2 py-2 text-center font-bold bg-slate-200/60 dark:bg-slate-700/60 min-w-[80px]">Kaydi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -870,6 +948,20 @@ export const ExamsModule: React.FC = () => {
                           >
                             {maxPossible > 0 ? Math.round((totalObtained / maxPossible) * 100) : 0}%
                           </span>
+                        </td>
+                        <td className="px-2 py-1 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleSaveMatrixRow(st.id)}
+                            title="Keydi ardaygan oo kaliya"
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                              [...dirtyMatrix].some((k) => k.startsWith(`${st.id}|`))
+                                ? 'bg-[#FCA700] text-slate-900 border-[#E69500] hover:bg-[#E69500]'
+                                : 'bg-teal-50 dark:bg-teal-950/40 text-[#005A51] dark:text-teal-300 border-teal-200 dark:border-teal-800 hover:bg-teal-100'
+                            }`}
+                          >
+                            <Save className="w-3 h-3" /> Kaydi
+                          </button>
                         </td>
                       </tr>
                     );
