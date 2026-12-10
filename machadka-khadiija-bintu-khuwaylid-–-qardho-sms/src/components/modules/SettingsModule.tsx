@@ -8,6 +8,7 @@ import { useApp } from '../../context/AppContext';
 import { AuditLog, RbacAction, RbacPermissionPolicy, UserAccount, UserRole } from '../../types';
 import { ROLE_ALLOWED_MODULES, ROLE_LABELS_SOMALI, GRANTABLE_PERMISSIONS } from '../../utils/rbac';
 import { ProfileImageUploader } from '../common/ProfileImageUploader';
+import { downloadCSV } from '../../utils/exportCsv';
 import {
   RotateCcw,
   Key,
@@ -31,6 +32,7 @@ import {
   EyeOff,
   Printer,
   Copy,
+  Download,
 } from 'lucide-react';
 
 const ALL_ROLES: UserRole[] = [
@@ -114,6 +116,8 @@ export const SettingsModule: React.FC = () => {
     deleteUserAccountsBulk,
     teachers,
     students,
+    classes,
+    showToast,
     resetToDefault,
     theme,
     toggleTheme,
@@ -165,6 +169,48 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
 <body><button onclick="window.print()" style="margin-bottom:10px;padding:8px 16px">Daabac</button><div class="grid">${slips}</div></body></html>`);
     win.document.close();
   };
+  // Super Admin: liiska username & password ee ardayda oo dhan (Excel/CSV iyo kaararka daabacaadda)
+  const studentCredentialRows = () => {
+    const cls = new Map(classes.map((c) => [c.id, `${c.name}${c.section ? ` (${c.section})` : ''} · ${c.shift || 'Subax'}`]));
+    return userAccounts
+      .filter((a) => a.role === 'Student')
+      .map((a) => {
+        const st = students.find((x) => x.id === a.linkedStudentId);
+        return {
+          id: a.id,
+          fullName: st?.fullName || a.fullName,
+          studentId: st?.id || a.linkedStudentId || '',
+          className: (st && cls.get(st.classId)) || '—',
+          username: a.username,
+          tempPassword: tempPasswords[a.id] || '',
+          role: a.role,
+        };
+      })
+      .sort((x, y) => x.className.localeCompare(y.className) || x.fullName.localeCompare(y.fullName));
+  };
+  const exportStudentCredentials = () => {
+    const rows = studentCredentialRows();
+    downloadCSV(
+      `ardayda-username-password-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Fasalka', 'Magaca Ardayga', 'ID', 'Username', 'Password', 'School Code'],
+      rows.map((r) => [r.className, r.fullName, r.studentId, r.username, r.tempPassword || '— (ardaygu wuu beddelay / lama hayo)', '8144'])
+    );
+    const missing = rows.filter((r) => !r.tempPassword).length;
+    showToast(
+      missing > 0
+        ? `${rows.length} arday ayaa la soo dejiyay; ${missing} password-koodu lama hayo (ardaygu wuu beddelay).`
+        : `${rows.length} arday username & password ayaa la soo dejiyay.`
+    );
+  };
+  const printStudentCredentials = () => {
+    const rows = studentCredentialRows().filter((r) => r.tempPassword);
+    if (rows.length === 0) {
+      showToast('Ma jiro password muuqda oo la daabici karo.');
+      return;
+    }
+    printCredentialSlips(rows.map((r) => ({ ...r, fullName: `${r.fullName} — ${r.className}` })));
+  };
+
   const [activeTab, setActiveTab] = useState<'general' | 'accounts' | 'rbac' | 'audit'>('general');
 
   useEffect(() => {
@@ -868,6 +914,24 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
                   <option value="Deactivated">Deactivated</option>
                   <option value="Suspended">Suspended</option>
                 </select>
+                {isSuperAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={exportStudentCredentials}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg font-semibold text-white bg-[#005A51] hover:bg-[#004841]"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Ardayda: Username &amp; Password (Excel)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={printStudentCredentials}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg font-semibold text-[#005A51] bg-teal-50 hover:bg-teal-100 border border-teal-200"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> Daabac kaararka
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
