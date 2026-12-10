@@ -2604,6 +2604,49 @@ app.post(
   }
 );
 
+// Super Admin: password-ka ardayda oo dhan ku celi "admin" (sidii hore); ardaygu waa inuu beddelaa marka uu galo
+const STUDENT_DEFAULT_PASSWORD = 'admin';
+app.post(
+  '/api/users/students/default-password',
+  requireAuth,
+  requireRoles(['Super Admin'], 'Accounts & RBAC'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const actor = req.authUser!;
+    if (req.body?.confirm !== true) {
+      res.status(400).json({ error: 'Xaqiijin ayaa loo baahan yahay.' });
+      return;
+    }
+    try {
+      const row = (await db
+        .prepare("SELECT COUNT(*) AS n FROM user_accounts WHERE role = 'Student' AND status <> 'Deleted'")
+        .get()) as unknown as { n: number | string } | undefined;
+      const count = Number(row?.n || 0);
+      await db
+        .prepare(`
+          UPDATE user_accounts
+          SET passwordHash = ?, tempPasswordEnc = ?, mustChangePassword = 1,
+              tokenVersion = tokenVersion + 1, updatedAt = datetime('now')
+          WHERE role = 'Student' AND status <> 'Deleted'
+        `)
+        .run(hashPassword(STUDENT_DEFAULT_PASSWORD), sealTempPassword(STUDENT_DEFAULT_PASSWORD));
+      await insertAuditLog({
+        username: actor.username,
+        user: `${actor.fullName} (${actor.username})`,
+        role: actor.role,
+        action: 'PASSWORD_RESET',
+        module: 'Accounts & RBAC',
+        resource: 'users/students/default-password',
+        status: 'Success',
+        details: `${actor.username} ayaa password-ka ${count} arday ku celiyay kan caadiga ah; waa inay beddelaan marka ay galaan.`,
+        ipAddress: getClientIp(req),
+      });
+      res.json({ success: true, count, password: STUDENT_DEFAULT_PASSWORD });
+    } catch {
+      res.status(500).json({ error: 'Dib u dejintu way fashilantay, waxba lama beddelin.' });
+    }
+  }
+);
+
 app.post(
   '/api/users/:id/reset-password',
   requireAuth,

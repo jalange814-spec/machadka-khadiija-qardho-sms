@@ -33,6 +33,7 @@ import {
   Printer,
   Copy,
   Download,
+  KeyRound,
 } from 'lucide-react';
 
 const ALL_ROLES: UserRole[] = [
@@ -112,6 +113,7 @@ export const SettingsModule: React.FC = () => {
     generateTempPassword,
     fetchTempPasswords,
     bulkResetPasswords,
+    resetStudentsToDefaultPassword,
     deleteUserAccount,
     deleteUserAccountsBulk,
     teachers,
@@ -922,6 +924,22 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg font-semibold text-white bg-[#005A51] hover:bg-[#004841]"
                     >
                       <Download className="w-3.5 h-3.5" /> Ardayda: Username &amp; Password (Excel)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const n = userAccounts.filter((a) => a.role === 'Student').length;
+                        if (
+                          !window.confirm(
+                            `Password-ka ${n} arday oo dhan waxaa laga dhigayaa "admin".\n\nArday kastaa marka uu galo waa inuu beddelaa password-kiisa. Password-yadii hore waa joogsanayaan.\n\nMa sii wadaa?`
+                          )
+                        )
+                          return;
+                        await resetStudentsToDefaultPassword();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" /> Ardayda: password "admin" (khasab beddel)
                     </button>
                     <button
                       type="button"

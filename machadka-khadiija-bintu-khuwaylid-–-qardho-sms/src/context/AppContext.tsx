@@ -219,6 +219,8 @@ interface AppContextType {
   bulkResetPasswords: (
     ids: string[]
   ) => Promise<{ id: string; username: string; fullName: string; role: string; tempPassword: string }[] | null>;
+  /** Super Admin: password-ka ardayda oo dhan ku celi "admin"; waa inay beddelaan marka ay galaan */
+  resetStudentsToDefaultPassword: () => Promise<number | null>;
   deleteUserAccount: (id: string) => Promise<void>;
   deleteUserAccountsBulk: (ids: string[]) => Promise<{ deleted: number; failed: number }>;
   updateRbacPolicies: (policies: RbacPermissionPolicy[]) => Promise<boolean>;
@@ -1419,6 +1421,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await refreshUserAccounts();
       fetchAuditLogs();
       return Array.isArray(body.accounts) ? body.accounts : [];
+    } catch {
+      showToast('Khalad shabakad ah ayaa dhacay.');
+      return null;
+    }
+  };
+
+  const resetStudentsToDefaultPassword = async (): Promise<number | null> => {
+    try {
+      const res = await apiFetch('/api/users/students/default-password', {
+        method: 'POST',
+        body: JSON.stringify({ confirm: true }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(body?.error || 'Dib u dejintu way fashilantay.');
+        return null;
+      }
+      await refreshUserAccounts();
+      fetchAuditLogs();
+      showToast(`${body.count} arday password-koodu waa "${body.password}". Waa inay beddelaan marka ay galaan.`);
+      return Number(body.count) || 0;
     } catch {
       showToast('Khalad shabakad ah ayaa dhacay.');
       return null;
@@ -2943,6 +2966,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sendWhatsAppToTeachers,
         fetchTempPasswords,
         bulkResetPasswords,
+        resetStudentsToDefaultPassword,
         deleteUserAccount,
         deleteUserAccountsBulk,
         updateMyPhoto,
