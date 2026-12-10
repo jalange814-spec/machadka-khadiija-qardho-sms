@@ -11,6 +11,7 @@ import { Examination, ExamMark } from '../../types';
 import { downloadCSV } from '../../utils/exportCsv';
 import { SplitResultsImport } from './SplitResultsImport';
 import {
+  Search,
   Award,
   PlusCircle,
   Printer,
@@ -114,6 +115,7 @@ export const ExamsModule: React.FC = () => {
   const [isSplitImportOpen, setIsSplitImportOpen] = useState(false);
   // Warqadaha natiijada: imtixaanno la isku daro (tusaale Bille + Final)
   const [combineExamIds, setCombineExamIds] = useState<string[]>([]);
+  const [reportSearch, setReportSearch] = useState('');
   const [confirmDeleteExamId, setConfirmDeleteExamId] = useState<string | null>(null);
 
   // New / Edit Exam Form
@@ -1026,6 +1028,17 @@ export const ExamsModule: React.FC = () => {
                   );
                 })}
               </div>
+              <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={reportSearch}
+                  onChange={(e) => setReportSearch(e.target.value)}
+                  placeholder="Raadi arday: magac, ID..."
+                  className="w-full sm:w-56 pl-8 pr-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100"
+                />
+              </div>
               <select
                 value={selectedClassId}
                 onChange={(e) => setSelectedClassId(e.target.value)}
@@ -1037,11 +1050,18 @@ export const ExamsModule: React.FC = () => {
                   </option>
                 ))}
               </select>
+              </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {rankedStudents.map(({ st, rank }) => {
+            {rankedStudents.filter(({ st }) => {
+              const q = reportSearch.trim().toLowerCase();
+              if (!q) return true;
+              return [st.fullName, st.arabicName, st.id, st.rollNumber, st.portalUsername]
+                .filter(Boolean)
+                .some((v) => String(v).toLowerCase().includes(q));
+            }).map(({ st, rank }) => {
               const studentMarks = combinedMarksFor(st.id);
               const totalObtained = studentMarks.reduce((sum, m) => sum + m.marksObtained, 0);
               const totalMax = studentMarks.reduce((sum, m) => sum + m.maxMarks, 0);
