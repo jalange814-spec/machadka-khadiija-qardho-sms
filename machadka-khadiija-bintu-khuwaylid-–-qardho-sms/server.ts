@@ -498,13 +498,15 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
   }
 
   // 1. Lookup direct user_accounts by username, email, or id
+  // ("machad_stu_2026_093" ama "machad stu 2026 093" -> "machad-stu-2026-093")
+  const dashedId = cleanId.replace(/[_\s]+/g, '-');
   let userRow = await db
     .prepare(
       `SELECT * FROM user_accounts
-       WHERE lower(username) = ? OR lower(email) = ? OR lower(id) = ?
+       WHERE lower(username) = ? OR lower(email) = ? OR lower(id) = ? OR lower(username) = ?
        LIMIT 1`
     )
-    .get(cleanId, cleanId, cleanId) as unknown as DbUserRow | undefined;
+    .get(cleanId, cleanId, cleanId, dashedId) as unknown as DbUserRow | undefined;
 
   // 2. If not found and could be a student (by Student ID, Roll Number, or Full Name)
   if (!userRow && (!expectedRole || expectedRole === 'Student')) {
@@ -512,10 +514,11 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
       .prepare(
         `SELECT * FROM students
          WHERE lower(id) = ? OR lower(rollNumber) = ? OR lower(portalUsername) = ? OR lower(fullName) = ?
+            OR lower(id) = ? OR lower(portalUsername) = ?
          ORDER BY isDeleted ASC
          LIMIT 1`
       )
-      .get(cleanId, cleanId, cleanId, cleanId) as unknown as DbStudentRow | undefined;
+      .get(cleanId, cleanId, cleanId, cleanId, dashedId, dashedId) as unknown as DbStudentRow | undefined;
 
     if (stuRow) {
       userRow = await db
