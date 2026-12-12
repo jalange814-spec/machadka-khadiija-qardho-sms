@@ -10,6 +10,7 @@ import { useApp } from '../../context/AppContext';
 import { Examination, ExamMark } from '../../types';
 import { downloadCSV } from '../../utils/exportCsv';
 import { SplitResultsImport } from './SplitResultsImport';
+import { ExamExcelExport } from './ExamExcelExport';
 import {
   Search,
   Award,
@@ -113,6 +114,7 @@ export const ExamsModule: React.FC = () => {
   const [editingExam, setEditingExam] = useState<Examination | null>(null);
   const [isCsvUploaderOpen, setIsCsvUploaderOpen] = useState(false);
   const [isSplitImportOpen, setIsSplitImportOpen] = useState(false);
+  const [isExcelExportOpen, setIsExcelExportOpen] = useState(false);
   // Warqadaha natiijada: imtixaanno la isku daro (tusaale Bille + Final)
   const [combineExamIds, setCombineExamIds] = useState<string[]>([]);
   const [reportSearch, setReportSearch] = useState('');
@@ -856,7 +858,16 @@ export const ExamsModule: React.FC = () => {
                 <span className="text-[11px] font-normal text-slate-400">· {classStudents.length} arday · {classSubjects.length} maado</span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {!isTeacher && (
+                  <button
+                    onClick={() => setIsExcelExportOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shadow-2xs"
+                  >
+                    <Download className="w-3.5 h-3.5 text-emerald-700" />
+                    Excel (Bille / Kalka / Isku dar)
+                  </button>
+                )}
                 {!isTeacher && (
                   <button
                     onClick={() => setIsSplitImportOpen(true)}
@@ -1007,6 +1018,13 @@ export const ExamsModule: React.FC = () => {
             </div>
 
             <div className="flex flex-col items-stretch sm:items-end gap-2">
+              <button
+                onClick={() => setIsExcelExportOpen(true)}
+                className="self-end inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg shadow-2xs"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-700" />
+                Soo deji Excel (Bille / Kalka dambe / Isku dar)
+              </button>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] text-slate-500">Imtixaanka (isugeyn):</span>
                 {exams.map((ex) => {
@@ -1437,6 +1455,8 @@ export const ExamsModule: React.FC = () => {
           </div>
         </div>
       )}
+
+      {isExcelExportOpen && <ExamExcelExport defaultClassId={selectedClassId} onClose={() => setIsExcelExportOpen(false)} />}
 
       {isSplitImportOpen && (
         <SplitResultsImport defaultClassId={selectedClassId} onClose={() => setIsSplitImportOpen(false)} />
