@@ -10,7 +10,7 @@ import { useApp } from '../../context/AppContext';
 import { Examination, ExamMark } from '../../types';
 import { downloadCSV } from '../../utils/exportCsv';
 import { SplitResultsImport } from './SplitResultsImport';
-import { ExamExcelExport } from './ExamExcelExport';
+import { exportClassResultsExcel } from './ExamExcelExport';
 import {
   Search,
   Award,
@@ -114,7 +114,6 @@ export const ExamsModule: React.FC = () => {
   const [editingExam, setEditingExam] = useState<Examination | null>(null);
   const [isCsvUploaderOpen, setIsCsvUploaderOpen] = useState(false);
   const [isSplitImportOpen, setIsSplitImportOpen] = useState(false);
-  const [isExcelExportOpen, setIsExcelExportOpen] = useState(false);
   // Warqadaha natiijada: imtixaanno la isku daro (tusaale Bille + Final)
   const [combineExamIds, setCombineExamIds] = useState<string[]>([]);
   const [reportSearch, setReportSearch] = useState('');
@@ -548,6 +547,15 @@ export const ExamsModule: React.FC = () => {
     .map((st) => ({ st, rank: rankInfo.rankOf.get(st.id) || 0 }))
     .sort((a, b) => (SHOW_CLASS_RANK ? (a.rank || 9999) - (b.rank || 9999) : 0));
 
+  function handleExportExcel(examIds: string[]) {
+    if (!selectedClassId || examIds.length === 0) {
+      showToast('Dooro fasalka iyo imtixaanka.');
+      return;
+    }
+    const n = exportClassResultsExcel({ classId: selectedClassId, examIds, classes, subjects, students, exams, marks, settings });
+    showToast(n ? `Excel waa la soo dejiyay (${n} arday).` : 'Fasalkan arday kuma jiro.');
+  }
+
   function combinedMarksFor(studentId: string): ExamMark[] {
     // Maadooyinka fasalka hadda oo kaliya (arday fasal kale laga soo wareejiyay: buundooyinkii hore lama labalaabo)
     const classSubjectIds = new Set(classSubjects.map((sub) => sub.id));
@@ -861,11 +869,11 @@ export const ExamsModule: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2">
                 {!isTeacher && (
                   <button
-                    onClick={() => setIsExcelExportOpen(true)}
+                    onClick={() => handleExportExcel([selectedExamId])}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shadow-2xs"
                   >
                     <Download className="w-3.5 h-3.5 text-emerald-700" />
-                    Excel (Bille / Kalka / Isku dar)
+                    Soo deji Excel
                   </button>
                 )}
                 {!isTeacher && (
@@ -1019,11 +1027,11 @@ export const ExamsModule: React.FC = () => {
 
             <div className="flex flex-col items-stretch sm:items-end gap-2">
               <button
-                onClick={() => setIsExcelExportOpen(true)}
+                onClick={() => handleExportExcel(reportExamIds)}
                 className="self-end inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg shadow-2xs"
               >
                 <Download className="w-3.5 h-3.5 text-emerald-700" />
-                Soo deji Excel (Bille / Kalka dambe / Isku dar)
+                Soo deji Excel (fasalkan)
               </button>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] text-slate-500">Imtixaanka (isugeyn):</span>
@@ -1455,8 +1463,6 @@ export const ExamsModule: React.FC = () => {
           </div>
         </div>
       )}
-
-      {isExcelExportOpen && <ExamExcelExport defaultClassId={selectedClassId} onClose={() => setIsExcelExportOpen(false)} />}
 
       {isSplitImportOpen && (
         <SplitResultsImport defaultClassId={selectedClassId} onClose={() => setIsSplitImportOpen(false)} />
