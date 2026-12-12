@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { getSubjectsForClass } from '../../utils/classSubjects';
+import { somaliNameToArabic } from '../../utils/somaliToArabic';
 import { Examination, ExamMark, SchoolClass, SchoolSettings, Student, Subject } from '../../types';
 
 /**
@@ -19,13 +20,20 @@ interface Args {
   settings?: Partial<SchoolSettings>;
 }
 
+/** التقدير: 49% iyo ka hooseeya waa راسب */
+export const arabicGrade = (p: number) =>
+  p >= 90 ? 'ممتاز' : p >= 80 ? 'جيد جدا' : p >= 65 ? 'جيد' : p >= 50 ? 'مقبول' : 'راسب';
+
 const SHIFT_AR: Record<string, string> = { Subax: 'الصباحي', Galab: 'المسائي', Habeen: 'الليلي' };
 
 export function exportClassResultsExcel({ classId, examIds, classes, subjects, students, exams, marks, settings }: Args): number {
   const cls = classes.find((c) => c.id === classId);
-  const subs = getSubjectsForClass(subjects, classes, classId, { includeUnassigned: false });
-  const studs = students.filter((s) => s.classId === classId && s.status === 'Active');
   const ids = new Set(examIds);
+  const studs = students.filter((s) => s.classId === classId && s.status === 'Active');
+  const studIds = new Set(studs.map((s) => s.id));
+  // Maadooyinka fasalka ee dhibco leh oo keliya (tiirarka bannaan waa la saaray)
+  const withMarks = new Set(marks.filter((m) => ids.has(m.examId) && studIds.has(m.studentId)).map((m) => m.subjectId));
+  const subs = getSubjectsForClass(subjects, classes, classId, { includeUnassigned: false }).filter((s) => withMarks.has(s.id));
   const chosen = exams.filter((e) => ids.has(e.id));
 
   const header = [
@@ -34,8 +42,8 @@ export function exportClassResultsExcel({ classId, examIds, classes, subjects, s
     'اسم الطالب',
     ...subs.map((s) => s.nameArabic || s.nameSomali),
     'المجموع',
-    'الدرجة الكاملة',
     'النسبة %',
+    'التقدير',
   ];
 
   const rows = studs
@@ -57,11 +65,11 @@ export function exportClassResultsExcel({ classId, examIds, classes, subjects, s
   const body = rows.map((r, i) => [
     i + 1,
     r.st.id,
-    r.st.arabicName || r.st.fullName,
+    (r.st.arabicName || '').trim() || somaliNameToArabic(r.st.fullName),
     ...r.cells,
     r.max ? r.tot : '',
-    r.max || '',
     r.max ? Math.round((r.tot / r.max) * 1000) / 10 : '',
+    r.max ? arabicGrade((r.tot / r.max) * 100) : '',
   ]);
 
   const title = [

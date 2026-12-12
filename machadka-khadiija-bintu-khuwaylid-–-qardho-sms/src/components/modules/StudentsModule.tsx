@@ -13,6 +13,7 @@ import {
 } from '../../context/AppContext';
 import { Student, Gender, StudyShift } from '../../types';
 import { downloadCSV } from '../../utils/exportCsv';
+import { somaliNameToArabic } from '../../utils/somaliToArabic';
 import { ProfileImageUploader } from '../common/ProfileImageUploader';
 import { BulkStudentExcelModal } from '../modals/BulkStudentExcelModal';
 import {
@@ -1185,6 +1186,26 @@ export const StudentsModule: React.FC = () => {
                     onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
                     placeholder="tusaale: Faadumo Axmed Jaamac"
                     className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-[#005A51]"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="flex items-center justify-between text-slate-600 font-medium mb-1">
+                    <span>Magaca Carabiga (الاسم بالعربية):</span>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, arabicName: somaliNameToArabic(formData.fullName) })}
+                      className="text-[11px] font-semibold text-[#005A51] hover:underline"
+                    >
+                      Ka samee magaca Soomaaliga
+                    </button>
+                  </label>
+                  <input
+                    type="text"
+                    dir="rtl"
+                    value={formData.arabicName || ''}
+                    onChange={(e) => setFormData({ ...formData, arabicName: e.target.value })}
+                    placeholder={somaliNameToArabic(formData.fullName) || 'مثال: فاطمة أحمد جامع'}
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-[#005A51] font-arabic"
                   />
                 </div>
 
