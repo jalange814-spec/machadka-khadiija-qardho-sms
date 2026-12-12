@@ -137,7 +137,8 @@ export const StudentPortalModule: React.FC = () => {
 
   const mustForcePasswordChange =
     currentRole === 'Student' &&
-    Boolean(currentUser?.mustChangePassword || currentStudent?.mustChangePassword);
+    // Hal meel oo kaliya: akoonka (currentUser). Haddii kale ardaygu laba jeer ayuu password beddeli jiray.
+    Boolean(currentUser?.mustChangePassword);
 
   useEffect(() => {
     if (isAuthorized && currentStudent && !mustForcePasswordChange) {

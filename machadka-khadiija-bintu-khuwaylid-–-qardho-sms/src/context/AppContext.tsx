@@ -1487,6 +1487,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (body.user) setCurrentUser(body.user);
       else setCurrentUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+      // Ardayga: calaamadda "beddel khasab ah" ka saar diiwaanka ardayga sidoo kale,
+      // si bogga ardaygu uusan mar labaad u weydiin password cusub.
+      const linkedId = body.user?.linkedStudentId || currentUser?.linkedStudentId;
+      if (linkedId) {
+        setStudents((prev) => prev.map((s) => (s.id === linkedId ? { ...s, mustChangePassword: false } : s)));
+      }
       showToast('Furahaaga sirta ah si guul leh ayaa loo beddelay!');
       return { success: true, message: body.message || 'Waa la beddelay.' };
     } catch {
