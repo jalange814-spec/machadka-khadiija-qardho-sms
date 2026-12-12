@@ -77,6 +77,7 @@ export const ClassesModule: React.FC = () => {
 
   // Modals
   const [isAddClassOpen, setIsAddClassOpen] = useState(false);
+  const [editingClassId, setEditingClassId] = useState<string | null>(null);
 
   // Class Form
   const [classForm, setClassForm] = useState<{
@@ -132,8 +133,46 @@ export const ClassesModule: React.FC = () => {
   const handleSaveClass = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManageAcademics) return;
-    addClass(classForm);
+    if (editingClassId) {
+      updateClass(editingClassId, { ...classForm, name: classForm.name.trim() });
+    } else {
+      addClass(classForm);
+    }
     setIsAddClassOpen(false);
+    setEditingClassId(null);
+  };
+
+  const openNewClass = () => {
+    setEditingClassId(null);
+    setClassForm({
+      name: 'Fasalka 1aad',
+      section: 'A',
+      shift: 'Subax',
+      roomNumber: 'Qolka 103',
+      capacity: 35,
+      classTeacherId: teachers[0]?.id || '',
+      academicYear: settings.academicYear,
+    });
+    setIsAddClassOpen(true);
+  };
+
+  const openEditClass = (cls: SchoolClass) => {
+    setEditingClassId(cls.id);
+    setClassForm({
+      name: cls.name,
+      section: cls.section || 'A',
+      shift: cls.shift || 'Subax',
+      roomNumber: cls.roomNumber || '',
+      capacity: cls.capacity || 40,
+      classTeacherId: cls.classTeacherId || '',
+      academicYear: cls.academicYear || settings.academicYear,
+    });
+    setIsAddClassOpen(true);
+  };
+
+  const closeClassModal = () => {
+    setIsAddClassOpen(false);
+    setEditingClassId(null);
   };
 
 
@@ -248,7 +287,7 @@ export const ClassesModule: React.FC = () => {
             </div>
             {canManageAcademics && (
               <button
-                onClick={() => setIsAddClassOpen(true)}
+                onClick={openNewClass}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#005A51] hover:bg-[#004841] rounded-lg shadow-xs"
               >
                 <PlusCircle className="w-3.5 h-3.5" />
@@ -321,6 +360,14 @@ export const ClassesModule: React.FC = () => {
                                 </button>
                               </div>
                             ) : (
+                              <>
+                              <button
+                                onClick={() => openEditClass(cls)}
+                                title="Wax ka beddel fasalka (magaca, xilliga, qolka)"
+                                className="p-1 text-slate-400 hover:text-[#005A51] hover:bg-teal-50 dark:hover:bg-teal-950/50 rounded transition-colors"
+                              >
+                                <Edit className="w-3.5 h-3.5" />
+                              </button>
                               <button
                                 onClick={() => setConfirmDeleteClassId(cls.id)}
                                 title="Tir fasalka"
@@ -328,6 +375,7 @@ export const ClassesModule: React.FC = () => {
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
+                              </>
                             )
                           )}
                         </div>
@@ -499,8 +547,8 @@ export const ClassesModule: React.FC = () => {
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-md w-full border border-slate-200 p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-sm">Abuur Fasal Cusub</h3>
-              <button onClick={() => setIsAddClassOpen(false)} className="text-slate-400 hover:text-slate-700">
+              <h3 className="font-bold text-slate-900 text-sm">{editingClassId ? 'Wax ka beddel Fasalka' : 'Abuur Fasal Cusub'}</h3>
+              <button onClick={closeClassModal} className="text-slate-400 hover:text-slate-700">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -572,7 +620,6 @@ export const ClassesModule: React.FC = () => {
                   <label className="block text-slate-600 font-medium mb-1">Qolka (Room No):</label>
                   <input
                     type="text"
-                    required
                     value={classForm.roomNumber}
                     onChange={(e) => setClassForm({ ...classForm, roomNumber: e.target.value })}
                     className="w-full px-3 py-1.5 border border-slate-300 rounded-lg"
@@ -597,6 +644,7 @@ export const ClassesModule: React.FC = () => {
                     onChange={(e) => setClassForm({ ...classForm, classTeacherId: e.target.value })}
                     className="w-full px-3 py-1.5 border border-slate-300 rounded-lg"
                   >
+                    <option value="">— Lama magacaabin —</option>
                     {teachers.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.fullName}
@@ -608,7 +656,7 @@ export const ClassesModule: React.FC = () => {
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setIsAddClassOpen(false)}
+                  onClick={closeClassModal}
                   className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
                   Ka noqo
@@ -617,7 +665,7 @@ export const ClassesModule: React.FC = () => {
                   type="submit"
                   className="px-4 py-1.5 font-bold text-white bg-[#005A51] hover:bg-[#004841] rounded-lg"
                 >
-                  Abuur Fasalka
+                  {editingClassId ? 'Keydi Isbeddelka' : 'Abuur Fasalka'}
                 </button>
               </div>
             </form>
