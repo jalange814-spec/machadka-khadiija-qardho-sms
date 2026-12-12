@@ -138,7 +138,9 @@ export const ExamsModule: React.FC = () => {
     return v > 0 ? v : 100;
   };
   const gradeFor = (score: number, max: number) => calculateGrade(max > 0 ? (score / max) * 100 : 0);
-  const defaultScoreFor = (subjectId: string) => Math.round(getMaxFor(subjectId) * 0.8);
+  // Maado aan weli la buuxin: 0 (ma aha buundo la keydiyay ilaa la beddelo)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const defaultScoreFor = (_subjectId: string) => 0;
 
   // Noocyada imtixaanka ee hore loo sameeyay + kuwa caadiga ah (talo ahaan)
   const termSuggestions = Array.from(
@@ -211,7 +213,7 @@ export const ExamsModule: React.FC = () => {
           remarks: existing.remarks || autoRemark(existing.marksObtained, existing.maxMarks || getMaxFor(selectedSubjectId)),
         };
       } else {
-        scores[st.id] = { score: defaultScoreFor(selectedSubjectId), remarks: 'Dadaal wacan' };
+        scores[st.id] = { score: defaultScoreFor(selectedSubjectId), remarks: '' };
       }
     });
     setLocalScores(scores);
