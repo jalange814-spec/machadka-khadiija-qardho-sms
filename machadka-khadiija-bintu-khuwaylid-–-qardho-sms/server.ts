@@ -1722,16 +1722,20 @@ const handleAdminResetPassword = async (req: AuthenticatedRequest, res: Response
       stuRow.photoUrl,
       stuRow.id
     );
-  } else {
-    await db.prepare(`
-      UPDATE user_accounts
-      SET passwordHash = ?, mustChangePassword = 1, tokenVersion = tokenVersion + 1, updatedAt = datetime('now')
-      WHERE id = ?
-    `).run(hashPassword(tempPassword), accRow.id);
   }
-  await db
-    .prepare('UPDATE user_accounts SET tempPasswordEnc = ? WHERE linkedStudentId = ? AND role = ?')
-    .run(sealTempPassword(tempPassword), id, 'Student');
+  // Akoon kasta oo ardaygan ku xiran (linkedStudentId, username = portalUsername ama id-ga) — dhammaan la cusboonaysii,
+  // si login-ku (oo raadiya username) uusan u helin akoon kale oo aan la reset-gareyn.
+  const portal = (stuRow.portalUsername || generateMachadStudentUsername(stuRow.id)).toLowerCase();
+  await db.prepare(`
+    UPDATE user_accounts
+    SET passwordHash = ?, tempPasswordEnc = ?, mustChangePassword = 1, tokenVersion = tokenVersion + 1, updatedAt = datetime('now')
+    WHERE role = 'Student' AND (linkedStudentId = ? OR lower(username) = ? OR lower(username) = ?)
+  `).run(hashPassword(tempPassword), sealTempPassword(tempPassword), id, portal, id.toLowerCase());
+  // Isku-dayadii khaldanaa ee ardaygan (xannibaadda) tirtir
+  for (const k of Array.from(loginAttempts.keys())) {
+    const who = k.split('|')[0];
+    if (who === portal || who === id.toLowerCase() || who === String(stuRow.rollNumber || '').toLowerCase()) loginAttempts.delete(k);
+  }
 
   await insertAuditLog({
     studentId: id,
