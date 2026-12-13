@@ -1683,7 +1683,8 @@ const handleAdminResetPassword = async (req: AuthenticatedRequest, res: Response
   const { id } = req.params;
   const actor = req.authUser!;
   const requestedTemp = typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
-  const tempPassword = requestedTemp || generateTempPassword();
+  // Furaha bilowga ah ee ardayda waa 'admin'; ardaygu waa in uu beddelo marka uu soo galo (mustChangePassword = 1).
+  const tempPassword = requestedTemp || 'admin';
 
   const stuRow = await db
     .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')

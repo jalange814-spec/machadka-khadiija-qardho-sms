@@ -257,9 +257,9 @@ export const StudentsModule: React.FC = () => {
     const res = await adminResetStudentPassword(student.id);
     if (res.success) {
       setResetNotice(
-        `Furaha ardayga ${student.fullName} (${student.portalUsername || generateMachadStudentUsername(student.id)}) dib ayaa loogu dejiyay furaha bilowga ah.`
+        `Furaha ardayga ${student.fullName} (${student.portalUsername || generateMachadStudentUsername(student.id)}) dib ayaa loogu dejiyay. Username: ${student.portalUsername || generateMachadStudentUsername(student.id)} · Password: ${(res as { tempPassword?: string }).tempPassword || 'admin'} — ardaygu marka uu galo wuu beddelayaa.`
       );
-      setTimeout(() => setResetNotice(null), 6000);
+      setTimeout(() => setResetNotice(null), 20000);
     }
   };
 
