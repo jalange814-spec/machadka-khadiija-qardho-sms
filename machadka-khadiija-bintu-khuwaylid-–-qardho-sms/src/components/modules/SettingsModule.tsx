@@ -9,6 +9,7 @@ import { AuditLog, RbacAction, RbacPermissionPolicy, UserAccount, UserRole } fro
 import { ROLE_ALLOWED_MODULES, ROLE_LABELS_SOMALI, GRANTABLE_PERMISSIONS } from '../../utils/rbac';
 import { ProfileImageUploader } from '../common/ProfileImageUploader';
 import { downloadCSV } from '../../utils/exportCsv';
+import { UserClassAccessModal } from './ClassAccessPanels';
 import {
   RotateCcw,
   Key,
@@ -119,6 +120,7 @@ export const SettingsModule: React.FC = () => {
     teachers,
     students,
     classes,
+    classAccess,
     showToast,
     resetToDefault,
     theme,
@@ -214,6 +216,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
   };
 
   const [activeTab, setActiveTab] = useState<'general' | 'accounts' | 'rbac' | 'audit'>('general');
+  const [classAccessFor, setClassAccessFor] = useState<UserAccount | null>(null);
 
   useEffect(() => {
     if (navigationIntent?.module !== 'settings') return;
@@ -1285,6 +1288,16 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
                           </td>
                           <td className="px-3 py-2.5 text-right">
                             <div className="inline-flex items-center gap-1">
+                              {acc.role !== 'Super Admin' && acc.role !== 'Administrator' && acc.role !== 'Student' && acc.role !== 'Parent' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setClassAccessFor(acc)}
+                                  title="Fasallada loo furay user-kan"
+                                  className="px-2 min-h-[34px] flex items-center gap-1 text-[10px] font-bold text-[#005A51] dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 rounded-md"
+                                >
+                                  Fasallo: {classAccess[acc.id]?.length ? classAccess[acc.id].length : 'Dhammaan'}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 disabled={isLockedSuperAdmin}
@@ -2091,6 +2104,8 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
           </div>
         </div>
       )}
+
+      {classAccessFor && <UserClassAccessModal account={classAccessFor} onClose={() => setClassAccessFor(null)} />}
 
       {/* Reset Password Modal (All Eligible Roles) */}
       {resetPasswordTarget && (

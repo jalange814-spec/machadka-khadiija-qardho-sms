@@ -43,7 +43,7 @@ interface FormState {
  * diiwaan oo Subject ah, sidaas darteed imtixaanada iyo jadwalku sidoodii ayay u shaqeeyaan.
  */
 export const SubjectsManager: React.FC = () => {
-  const { subjects, classes, teachers, marks, timetable, replaceTimetable, saveSubjectsBulk, currentRole, showToast } = useApp();
+  const { subjects, allClasses: classes, teachers, marks, timetable, replaceTimetable, saveSubjectsBulk, currentRole, showToast } = useApp();
   const canManage = currentRole === 'Super Admin' || currentRole === 'Administrator' || currentRole === 'Academic Manager';
 
   const [query, setQuery] = useState('');

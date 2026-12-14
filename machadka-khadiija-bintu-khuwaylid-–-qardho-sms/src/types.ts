@@ -58,6 +58,8 @@ export interface SchoolClass {
   capacity: number;
   classTeacherId: string;
   academicYear: string;
+  /** false = fasalka waa la joojiyay (arday kuma jiro) — laga qariyaa liisaska */
+  isActive?: boolean;
 }
 
 export interface Subject {

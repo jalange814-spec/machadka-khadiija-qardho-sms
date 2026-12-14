@@ -264,7 +264,14 @@ interface AppContextType {
   setIsPortalLoginModalOpen: (open: boolean) => void;
 
   // Classes & Academics CRUD
+  /** Fasallada firfircoon ee user-kan loo oggol yahay (kuwa la joojiyay iyo kuwa aan loo furin waa ka maqan yihiin) */
   classes: SchoolClass[];
+  /** Dhammaan fasallada (maamulka fasallada / maadooyinka) */
+  allClasses: SchoolClass[];
+  /** userId -> classIds (bannaan = dhammaan) */
+  classAccess: Record<string, string[]>;
+  saveClassAccess: (userId: string, classIds: string[]) => void;
+  setClassesActive: (activeIds: string[]) => { blocked: string[] };
   addClass: (cls: Omit<SchoolClass, 'id'>) => void;
   updateClass: (id: string, data: Partial<SchoolClass>) => void;
   deleteClass: (id: string) => void;
@@ -539,6 +546,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [payroll, setPayroll] = useState<PayrollRecord[]>(initialPayroll);
   const [timetable, setTimetable] = useState<TimetableSlot[]>(initialTimetableSlots);
   const [timetableConfig, setTimetableConfig] = useState<TimetableConfig | null>(null);
+  const [classAccess, setClassAccess] = useState<Record<string, string[]>>({});
   const [announcements, setAnnouncements] = useState<Announcement[]>(initialAnnouncements);
   const [tickets, setTickets] = useState<SupportTicket[]>(initialSupportTickets);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
@@ -669,6 +677,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (Array.isArray(data.payroll)) setPayroll(data.payroll);
     if (Array.isArray(data.timetable)) setTimetable(data.timetable);
     setTimetableConfig(data.timetableConfig && Array.isArray(data.timetableConfig.days) ? data.timetableConfig : null);
+    setClassAccess(data.classAccess && typeof data.classAccess === 'object' && !Array.isArray(data.classAccess) ? data.classAccess : {});
     if (Array.isArray(data.announcements)) setAnnouncements(data.announcements);
     if (Array.isArray(data.tickets)) setTickets(data.tickets);
     if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
@@ -1790,6 +1799,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setClasses(next);
     persistKv('classes', next, 'UPDATE', 'Classes', `Waxaa la cusboonaysiiyay fasalka ${id}`);
     showToast('Fasalka waa la cusboonaysiiyay.');
+  };
+
+  /** Fasallada firfircoon: activeIds. Fasal arday ku jiro lama joojin karo. */
+  const setClassesActive = (activeIds: string[]) => {
+    const on = new Set(activeIds);
+    const blocked: string[] = [];
+    const next = classes.map((c) => {
+      const wantActive = on.has(c.id);
+      if (!wantActive && students.some((s) => s.classId === c.id && s.status === 'Active')) {
+        blocked.push(c.id);
+        return { ...c, isActive: true };
+      }
+      return { ...c, isActive: wantActive };
+    });
+    setClasses(next);
+    persistKv('classes', next, 'UPDATE', 'Classes', `Fasallada firfircoon: ${next.filter((c) => c.isActive !== false).length}/${next.length}`);
+    showToast(
+      blocked.length
+        ? `Waa la keydiyay. ${blocked.length} fasal lama joojin karo maxaa yeelay arday ayaa ku jira.`
+        : 'Fasallada firfircoon waa la keydiyay.'
+    );
+    return { blocked };
+  };
+
+  const saveClassAccess = (userId: string, classIds: string[]) => {
+    const next = { ...classAccess };
+    if (classIds.length === 0) delete next[userId];
+    else next[userId] = classIds;
+    setClassAccess(next);
+    persistKv('classAccess', next, 'UPDATE', 'Users', `Fasallada loo furay user ${userId}: ${classIds.length || 'dhammaan'}`);
+    showToast(classIds.length ? `${classIds.length} fasal ayaa loo furay.` : 'Dhammaan fasallada ayaa loo furay.');
   };
 
   const deleteClass = (id: string) => {
@@ -2916,6 +2956,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // Fasallada la tusayo: kuwa firfircoon; user aan maamul ahayn oo fasallo gaar ah loo furay -> kuwaas oo keliya
+  const visibleClasses = (() => {
+    const active = classes.filter((c) => c.isActive !== false);
+    const isAdmin = currentUser?.role === 'Super Admin' || currentUser?.role === 'Administrator';
+    const allowed = currentUser && !isAdmin ? classAccess[currentUser.id] : undefined;
+    if (!allowed || allowed.length === 0) return active;
+    const set = new Set(allowed);
+    return active.filter((c) => set.has(c.id));
+  })();
+
   return (
     <AppContext.Provider
       value={{
@@ -2994,7 +3044,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         quickLoginRole,
         isPortalLoginModalOpen,
         setIsPortalLoginModalOpen,
-        classes,
+        classes: visibleClasses,
+        allClasses: classes,
+        classAccess,
+        saveClassAccess,
+        setClassesActive,
         addClass,
         updateClass,
         deleteClass,

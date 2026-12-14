@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { ProfileAvatar } from '../common/ProfileAvatar';
 import { getSubjectsForClass } from '../../utils/classSubjects';
 import { SubjectsManager } from './SubjectsManager';
+import { ClassActivePanel } from './ClassAccessPanels';
 import { useApp } from '../../context/AppContext';
 import { SchoolClass, Subject, StudyShift } from '../../types';
 import {
@@ -27,7 +28,7 @@ import {
 
 export const ClassesModule: React.FC = () => {
   const {
-    classes,
+    allClasses: classes,
     addClass,
     updateClass,
     deleteClass,
@@ -77,6 +78,7 @@ export const ClassesModule: React.FC = () => {
 
   // Modals
   const [isAddClassOpen, setIsAddClassOpen] = useState(false);
+  const [isActivePanelOpen, setIsActivePanelOpen] = useState(false);
   const [editingClassId, setEditingClassId] = useState<string | null>(null);
 
   // Class Form
@@ -286,6 +288,14 @@ export const ClassesModule: React.FC = () => {
               </div>
             </div>
             {canManageAcademics && (
+              <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => setIsActivePanelOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#005A51] bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg shadow-xs"
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                Fasallada Furan / La joojiyay ({classes.filter((c) => c.isActive === false).length})
+              </button>
               <button
                 onClick={openNewClass}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#005A51] hover:bg-[#004841] rounded-lg shadow-xs"
@@ -293,8 +303,10 @@ export const ClassesModule: React.FC = () => {
                 <PlusCircle className="w-3.5 h-3.5" />
                 Abuur Fasal Cusub
               </button>
+              </div>
             )}
           </div>
+          {isActivePanelOpen && <ClassActivePanel onClose={() => setIsActivePanelOpen(false)} />}
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {classes
@@ -308,7 +320,7 @@ export const ClassesModule: React.FC = () => {
                 return (
                   <div
                     key={cls.id}
-                    className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-2xs hover:border-[#005A51] dark:hover:border-teal-500 transition-all flex flex-col justify-between"
+                    className={`bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-2xs hover:border-[#005A51] dark:hover:border-teal-500 transition-all flex flex-col justify-between ${cls.isActive === false ? 'opacity-50' : ''}`}
                   >
                     <div>
                       <div className="flex items-center justify-between mb-2">
@@ -317,6 +329,9 @@ export const ClassesModule: React.FC = () => {
                           <div>
                             <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
                               {cls.name} <span className="text-[#005A51] dark:text-teal-400">({cls.section})</span>
+                              {cls.isActive === false && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-200 text-slate-600 align-middle">La joojiyay</span>
+                              )}
                             </h3>
                           </div>
                         </div>

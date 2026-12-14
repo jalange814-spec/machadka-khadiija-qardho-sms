@@ -96,9 +96,21 @@ const EXAM_CARD_ROLES: UserRole[] = ['Super Admin', 'Administrator', 'Academic M
 
 // The school's rule: every teacher takes attendance and enters results for every
 // class, so a teacher's scope is all classes and all subjects.
-async function getTeacherAssignedScope(_teacherId: string | undefined) {
-  const classes = await getKv<SchoolClass[]>('classes', []);
+// Haddii maamulku user-kan u furay fasallo gaar ah (classAccess), kuwaas oo keliya ayuu arkaa.
+// Fasallada la joojiyay (isActive === false) lama tuso.
+async function getTeacherAssignedScope(_teacherId: string | undefined, userId?: string) {
+  const classes = (await getKv<SchoolClass[]>('classes', [])).filter((c) => c.isActive !== false);
   const subjects = await getKv<Subject[]>('subjects', []);
+  const access = userId ? (await getKv<Record<string, string[]>>('classAccess', {}))[userId] : undefined;
+  if (Array.isArray(access) && access.length > 0) {
+    const allow = new Set(access);
+    const cls = classes.filter((c) => allow.has(c.id));
+    const ids = new Set(cls.map((c) => c.id));
+    return {
+      classIds: ids,
+      subjectIds: new Set(subjects.filter((s) => !s.classId || ids.has(s.classId)).map((s) => s.id)),
+    };
+  }
   return {
     classIds: new Set(classes.map((c) => c.id)),
     subjectIds: new Set(subjects.map((s) => s.id)),
@@ -965,10 +977,11 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
 
   // Role-isolated Teacher bootstrap (never leaks finance, staff, invoices, expenses, or unrelated classes)
   if (user.role === 'Teacher') {
-    const { classIds: assignedClassIds, subjectIds: assignedSubjectIds } = await getTeacherAssignedScope(user.linkedTeacherId);
+    const { classIds: assignedClassIds, subjectIds: assignedSubjectIds } = await getTeacherAssignedScope(user.linkedTeacherId, user.id);
     // Macallinka leh rukhsadda 'students:create' wuxuu u baahan yahay dhammaan fasallada si uu arday ugu diiwaangeliyo.
     const canCreateStudents = hasGrant(user, 'students:create') || hasGrant(user, 'students:view_all');
-    const scopedClasses = canCreateStudents
+    const hasClassAccess = Array.isArray(((await getKv<Record<string, string[]>>('classAccess', {}))[user.id]));
+    const scopedClasses = canCreateStudents && !hasClassAccess
       ? classes
       : assignedClassIds.size > 0
       ? classes.filter((c) => assignedClassIds.has(c.id))
@@ -1126,6 +1139,7 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
     payroll: isHrRole || isFinanceRole ? payroll : [],
     timetable,
     timetableConfig: await getKv<unknown>('timetableConfig', null),
+    classAccess: await getKv<unknown>('classAccess', {}),
     announcements,
     tickets,
     auditLogs,
@@ -1190,7 +1204,7 @@ app.get('/api/students', requireAuth, async (req: AuthenticatedRequest, res: Res
     .all() as unknown as DbStudentRow[];
 
   if (user.role === 'Teacher' && !hasGrant(user, 'students:view_all')) {
-    const { classIds } = await getTeacherAssignedScope(user.linkedTeacherId);
+    const { classIds } = await getTeacherAssignedScope(user.linkedTeacherId, user.id);
     rows = rows.filter((r) => classIds.has(r.classId));
   }
 
@@ -1252,7 +1266,7 @@ app.get('/api/students/:id', requireAuth, async (req: AuthenticatedRequest, res:
   }
 
   if (user.role === 'Teacher' && !hasGrant(user, 'students:view_all')) {
-    const { classIds } = await getTeacherAssignedScope(user.linkedTeacherId);
+    const { classIds } = await getTeacherAssignedScope(user.linkedTeacherId, user.id);
     if (!classIds.has(row.classId)) {
       await recordUnauthorizedAccess(req, 'Students', `student:${id}`, `Teacher ${user.username} tried viewing unassigned student ${id}.`);
       res.status(403).json({ error: 'Forbidden: Macallinku wuxuu eegi karaa ardayda fasalladiisa oo kaliya.' });
@@ -1396,7 +1410,7 @@ const handleUpdateStudent = async (req: AuthenticatedRequest, res: Response) => 
 
   const editor = req.authUser!;
   if (editor.role === 'Teacher' && !hasGrant(editor, 'students:view_all')) {
-    const { classIds } = await getTeacherAssignedScope(editor.linkedTeacherId);
+    const { classIds } = await getTeacherAssignedScope(editor.linkedTeacherId, editor.id);
     if (!classIds.has(existing.classId)) {
       res.status(403).json({ error: 'Forbidden: Macallinku wuxuu wax ka beddeli karaa ardayda fasalladiisa oo kaliya.' });
       return;
@@ -2866,6 +2880,7 @@ const STATE_KEY_WRITE_ROLES: Record<string, UserRole[]> = {
   payroll: ['Super Admin', 'Administrator', 'Accountant', 'HR Manager'],
   timetable: ['Super Admin', 'Administrator', 'Academic Manager'],
   timetableConfig: ['Super Admin', 'Administrator', 'Academic Manager'],
+  classAccess: ['Super Admin', 'Administrator'],
   announcements: ['Super Admin', 'Administrator', 'Academic Manager', 'Accountant', 'HR Manager', 'Receptionist'],
   tickets: ['Super Admin', 'Administrator', 'Academic Manager', 'Accountant', 'HR Manager', 'Receptionist'],
 };
@@ -3097,7 +3112,7 @@ app.put(
         res.status(400).json({ error: 'Xogta la soo diray waa khalad.' });
         return;
       }
-      const { classIds } = await getTeacherAssignedScope(actor.linkedTeacherId);
+      const { classIds } = await getTeacherAssignedScope(actor.linkedTeacherId, actor.id);
       const visibleRows = await db
         .prepare('SELECT id, classId FROM students WHERE isDeleted = 0')
         .all() as unknown as { id: string; classId: string }[];
