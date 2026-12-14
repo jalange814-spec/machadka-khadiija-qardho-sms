@@ -871,7 +871,7 @@ export const StudentPortalModule: React.FC = () => {
                   </span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
-                  <span className="text-[10px] text-slate-400 block">Gurmad Degdeg ah:</span>
+                  <span className="text-[10px] text-slate-400 block">Cida laga heli karo:</span>
                   <span className="font-mono-numbers font-semibold text-rose-600">
                     {currentStudent.emergencyContact}
                   </span>

@@ -956,7 +956,7 @@ export const StudentsModule: React.FC = () => {
                           <span className="font-mono-numbers font-semibold text-slate-800">{liveViewingStudent.guardianPhone}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] text-slate-400 block">Gurmad Degdeg:</span>
+                          <span className="text-[10px] text-slate-400 block">Cida laga heli karo:</span>
                           <span className="font-mono-numbers font-semibold text-red-600">{liveViewingStudent.emergencyContact}</span>
                         </div>
                         <div className="col-span-2">
@@ -1423,7 +1423,7 @@ export const StudentsModule: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-600 font-medium mb-1">Gurmad Degdeg ah (Emergency):</label>
+                    <label className="block text-slate-600 font-medium mb-1">Cida laga heli karo:</label>
                     <input
                       type="text"
                       value={formData.emergencyContact}
