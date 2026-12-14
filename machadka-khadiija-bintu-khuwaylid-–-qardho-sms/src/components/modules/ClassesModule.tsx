@@ -8,6 +8,7 @@ import { ProfileAvatar } from '../common/ProfileAvatar';
 import { getSubjectsForClass } from '../../utils/classSubjects';
 import { SubjectsManager } from './SubjectsManager';
 import { ClassActivePanel } from './ClassAccessPanels';
+import { AutoPromotion } from './AutoPromotion';
 import { useApp } from '../../context/AppContext';
 import { SchoolClass, Subject, StudyShift } from '../../types';
 import {
@@ -439,6 +440,7 @@ export const ClassesModule: React.FC = () => {
       {/* TAB 3: BATCH PROMOTION WORKFLOW */}
       {activeTab === 'promotion' && (
         <div className="space-y-5">
+          <AutoPromotion />
           <div className="bg-amber-50/70 border border-amber-200 p-4 rounded-xl text-amber-900 text-xs">
             <h4 className="font-bold text-sm mb-1">
               Habka Dalacsiinta Fasallada (Batch Student Promotion)
