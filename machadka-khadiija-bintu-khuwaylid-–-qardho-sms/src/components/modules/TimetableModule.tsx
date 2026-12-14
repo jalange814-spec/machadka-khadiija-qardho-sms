@@ -5,6 +5,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { TimetableImport } from './TimetableImport';
 import { SchoolClass, StudyShift, Subject, TimetableConfig, TimetableSlot } from '../../types';
 import {
   ALL_DAYS,
@@ -96,6 +97,7 @@ export const TimetableModule: React.FC = () => {
     (isTeacherUser && currentUser?.linkedTeacherId) || teachers[0]?.id || ''
   );
   const [generating, setGenerating] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [lastUnplaced, setLastUnplaced] = useState<{ lesson: Lesson; missing: number }[] | null>(null);
   const [cfgDraft, setCfgDraft] = useState<TimetableConfig>(config);
 
@@ -366,7 +368,7 @@ export const TimetableModule: React.FC = () => {
         else {
           const s = arr[0];
           const sub = subjectById.get(s.subjectId);
-          const extra = showClass ? classLabel(classById.get(s.classId)) : teacherById.get(s.teacherId)?.fullName || '';
+          const extra = showClass ? classLabel(classById.get(s.classId)) : teacherById.get(s.teacherId)?.fullName || s.teacherName || '';
           h += `<td class="c" style="background:${colorFor(sub?.nameSomali || '?')}">${sub?.nameSomali || '?'}<div style="font-weight:normal;font-size:9px">${extra}</div></td>`;
         }
       }
@@ -451,7 +453,7 @@ export const TimetableModule: React.FC = () => {
           e.preventDefault();
           placeAt(classId, day, period);
         }}
-        title={s ? `${sub?.nameSomali || '?'} — ${teacherById.get(s.teacherId)?.fullName || 'Macallin la’aan'}\n${day} · cashar ${period}` : `${day} · cashar ${period}`}
+        title={s ? `${sub?.nameSomali || '?'} — ${teacherById.get(s.teacherId)?.fullName || s.teacherName || 'Macallin la’aan'}\n${day} · cashar ${period}` : `${day} · cashar ${period}`}
         className={`p-0 border border-slate-300 dark:border-slate-700 ${canEdit ? 'cursor-pointer' : ''} ${
           !s && canDrop ? 'hover:bg-teal-100 dark:hover:bg-teal-900/40' : ''
         }`}
@@ -466,7 +468,7 @@ export const TimetableModule: React.FC = () => {
             } ${bad ? 'outline outline-2 -outline-offset-2 outline-red-600' : ''}`}
           >
             <span className={`font-bold ${big ? 'text-[12px]' : 'text-[10px]'} truncate max-w-full`}>{big ? sub?.nameSomali || '?' : shortName(sub)}</span>
-            {big && <span className="text-[10px] opacity-90 truncate max-w-full">{teacherById.get(s.teacherId)?.fullName || '—'}</span>}
+            {big && <span className="text-[10px] opacity-90 truncate max-w-full">{teacherById.get(s.teacherId)?.fullName || s.teacherName || '—'}</span>}
           </div>
         ) : (
           <div className={big ? 'min-h-[64px]' : 'h-9'} />
@@ -581,6 +583,13 @@ export const TimetableModule: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             {canEdit && (
               <>
+                <button
+                  onClick={() => setImportOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                >
+                  Soo geli jadwal (CSV)
+                </button>
+                {importOpen && <TimetableImport onClose={() => setImportOpen(false)} />}
                 <button
                   onClick={() => runGenerate('shift')}
                   disabled={generating}

@@ -263,6 +263,8 @@ export interface TimetableSlot {
   classId: string;
   subjectId: string;
   teacherId: string;
+  /** Magaca qofka dhiga haddii uusan ahayn macallin diiwaangashan (tusaale maamulaha) */
+  teacherName?: string;
   roomNumber: string;
 }
 
