@@ -160,7 +160,13 @@ export const TimetableModule: React.FC = () => {
     const bad = new Set<string>();
     const list: string[] = [];
     teacherMap.forEach((arr) => {
-      if (arr.length > 1) {
+      // Fasal isku-dhafan (tusaale الحضانة + الصف الثالث): isla macallin, isla maado, isla waqti -> ma aha isku-dhac
+      const subjKey = (s: TimetableSlot) => {
+        const sub = subjectById.get(s.subjectId);
+        return (sub?.nameArabic || sub?.nameSomali || s.subjectId).replace(/[إأآ]/g, 'ا').replace(/\s+/g, '');
+      };
+      const combined = arr.length > 1 && new Set(arr.map(subjKey)).size === 1 && new Set(arr.map((s) => s.classId)).size === arr.length;
+      if (arr.length > 1 && !combined) {
         arr.forEach((s) => bad.add(s.id));
         const t = teacherById.get(arr[0].teacherId);
         list.push(
@@ -175,7 +181,7 @@ export const TimetableModule: React.FC = () => {
       }
     });
     return { bad, list };
-  }, [draft, classById, teacherById]);
+  }, [draft, classById, teacherById, subjectById]);
 
   const placedCount = useMemo(() => {
     const m = new Map<string, number>();
@@ -417,7 +423,20 @@ export const TimetableModule: React.FC = () => {
     });
     const teacherIssues: string[] = [];
     const tl = new Map<string, number>();
-    lessons.forEach((l) => l.teacherId && tl.set(`${l.teacherId}|${l.shift}`, (tl.get(`${l.teacherId}|${l.shift}`) || 0) + l.count));
+    if (draft.length > 0) {
+      // culayska dhabta ah: goobaha (maalin + cashar) ee macallinku jadwalka ku leeyahay (fasal isku-dhafan = hal goob)
+      const seen = new Set<string>();
+      draft.forEach((s) => {
+        if (!s.teacherId) return;
+        const sh = shiftOfClass(classById.get(s.classId));
+        const k = `${s.teacherId}|${sh}|${s.day}|${s.period}`;
+        if (seen.has(k)) return;
+        seen.add(k);
+        tl.set(`${s.teacherId}|${sh}`, (tl.get(`${s.teacherId}|${sh}`) || 0) + 1);
+      });
+    } else {
+      lessons.forEach((l) => l.teacherId && tl.set(`${l.teacherId}|${l.shift}`, (tl.get(`${l.teacherId}|${l.shift}`) || 0) + l.count));
+    }
     tl.forEach((n, k) => {
       const [tid, sh] = k.split('|') as [string, StudyShift];
       const cap = config.days.length * periodsOf(sh);

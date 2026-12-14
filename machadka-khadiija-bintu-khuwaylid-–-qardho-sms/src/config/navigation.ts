@@ -209,11 +209,11 @@ export const NAVIGATION_GROUPS: NavParentGroup[] = [
       },
       {
         key: 'portal_timetable',
-        label: 'Jadwalka & Ogeysiisyada',
+        label: 'Jadwalka Fasalkaaga',
         module: 'student_portal',
         tab: 'timetable',
         icon: Clock,
-        isVisible: (r) => r !== 'Student' && r !== 'Parent' && canAccessModule(r, 'student_portal'),
+        isVisible: (r) => canAccessModule(r, 'student_portal'),
       },
       {
         key: 'portal_security',

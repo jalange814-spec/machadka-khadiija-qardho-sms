@@ -108,7 +108,7 @@ export const StudentPortalModule: React.FC = () => {
     if (navigationIntent?.module !== 'student_portal') return;
     const t = navigationIntent.tab as PortalTab | undefined;
     if (t && ['overview', 'exams', 'attendance', 'fees', 'announcements', 'timetable', 'security'].includes(t)) {
-      if ((t === 'security' && currentRole !== 'Student') || (t === 'timetable' && isStudentOrParent)) {
+      if (t === 'security' && currentRole !== 'Student') {
         setActiveTab('overview');
       } else {
         setActiveTab(t);
@@ -615,7 +615,7 @@ export const StudentPortalModule: React.FC = () => {
           <Bell className="w-3.5 h-3.5" />
           Ogeysiisyada ({studentAnnouncements.length})
         </button>
-        {!isStudentOrParent && (
+        {(
           <button
             onClick={() => handleTabChange('timetable')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
@@ -1146,39 +1146,73 @@ export const StudentPortalModule: React.FC = () => {
       )}
 
       {/* TAB 6: TIMETABLE */}
-      {activeTab === 'timetable' && !isStudentOrParent && (
+      {activeTab === 'timetable' && (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 text-xs">
           <div className="flex justify-between items-center pb-3 border-b border-slate-100 dark:border-slate-800">
             <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
               Jadwalka Casharrada Fasalkaaga ({studentClass?.name} {currentStudent.section} ·{' '}
               {currentStudent.shift || studentClass?.shift || 'Subax'})
             </h3>
-            <span className="font-mono-numbers text-slate-500">
-              Qolka: {studentClass?.roomNumber}
-            </span>
+            {studentClass?.roomNumber && <span className="font-mono-numbers text-slate-500">Qolka: {studentClass.roomNumber}</span>}
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {studentTimetable.map((slot) => {
-              const sub = subjects.find((s) => s.id === slot.subjectId);
-
+          {studentTimetable.length === 0 ? (
+            <p className="text-slate-500">Fasalkaaga weli jadwal looma gelin.</p>
+          ) : (
+            (() => {
+              const DAY_ORDER = ['Sabti', 'Axad', 'Isniin', 'Talaado', 'Arbaco', 'Khamiis'] as const;
+              const DAY_AR: Record<string, string> = { Sabti: 'السبت', Axad: 'الأحد', Isniin: 'الاثنين', Talaado: 'الثلاثاء', Arbaco: 'الأربعاء', Khamiis: 'الخميس' };
+              const days = DAY_ORDER.filter((d) => studentTimetable.some((t) => t.day === d));
+              const maxP = Math.max(...studentTimetable.map((t) => t.period));
+              const at = (d: string, p: number) => studentTimetable.find((t) => t.day === d && t.period === p);
+              const timeOf = (p: number) => studentTimetable.find((t) => t.period === p && t.timeRange)?.timeRange || '';
               return (
-                <div
-                  key={slot.id}
-                  className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-1"
-                >
-                  <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-[11px]">
-                    <span className="font-bold text-[#005A51] dark:text-teal-400">{slot.day}</span>
-                    <span className="font-mono-numbers font-semibold">Casharka {slot.period}</span>
-                  </div>
-                  <h4 className="font-bold text-slate-900 dark:text-slate-100 text-xs">
-                    {sub?.nameSomali || 'Maado'}
-                  </h4>
-                  <p className="text-[10px] text-slate-400 font-mono-numbers">{slot.timeRange}</p>
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-center min-w-[520px]">
+                    <thead>
+                      <tr className="bg-[#005A51] text-white">
+                        <th className="p-2 text-left">Maalinta</th>
+                        {Array.from({ length: maxP }, (_, i) => (
+                          <th key={i} className="p-2">
+                            Xiisadda {i + 1}
+                            {timeOf(i + 1) && <div className="text-[9px] font-normal opacity-80">{timeOf(i + 1)}</div>}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {days.map((d) => (
+                        <tr key={d} className="border-b border-slate-100 dark:border-slate-800">
+                          <td className="p-2 text-left font-bold text-[#005A51] dark:text-teal-400 whitespace-nowrap">
+                            {d} <span className="text-slate-400 font-normal">{DAY_AR[d]}</span>
+                          </td>
+                          {Array.from({ length: maxP }, (_, i) => {
+                            const slot = at(d, i + 1);
+                            const sub = slot ? subjects.find((x) => x.id === slot.subjectId) : undefined;
+                            return (
+                              <td key={i} className="p-1.5">
+                                {slot ? (
+                                  <div className="rounded-lg bg-teal-50 dark:bg-teal-950/40 border border-teal-100 dark:border-teal-900 px-2 py-1.5">
+                                    <div className="font-bold text-slate-900 dark:text-slate-100" dir="rtl">
+                                      {sub?.nameArabic || sub?.nameSomali || 'Maado'}
+                                    </div>
+                                    {sub?.nameArabic && sub?.nameSomali && sub.nameSomali !== sub.nameArabic && (
+                                      <div className="text-[10px] text-slate-500">{sub.nameSomali}</div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-300">—</span>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               );
-            })}
-          </div>
+            })()
+          )}
         </div>
       )}
 
