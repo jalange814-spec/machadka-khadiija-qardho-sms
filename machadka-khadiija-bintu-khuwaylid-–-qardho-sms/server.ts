@@ -94,27 +94,43 @@ const ACCOUNT_ADMIN_ROLES: UserRole[] = ['Super Admin', 'Administrator'];
 const STAFF_ATTENDANCE_ROLES: UserRole[] = ['Super Admin', 'Administrator', 'Academic Manager', 'HR Manager'];
 const EXAM_CARD_ROLES: UserRole[] = ['Super Admin', 'Administrator', 'Academic Manager'];
 
-// The school's rule: every teacher takes attendance and enters results for every
-// class, so a teacher's scope is all classes and all subjects.
-// Haddii maamulku user-kan u furay fasallo gaar ah (classAccess), kuwaas oo keliya ayuu arkaa.
-// Fasallada la joojiyay (isActive === false) lama tuso.
-async function getTeacherAssignedScope(_teacherId: string | undefined, userId?: string) {
+// Macallinku wuxuu arkaa oo wax ka bedeli karaa maadooyinka uu dhigo oo keliya:
+// maadada loogu qoray (subject.teacherId) iyo maadooyinka jadwalka xiisadaha loogu qoray.
+// Fasalladiisu waa fasallada maadooyinkaas. Haddii maamulku u furay fasallo gaar ah
+// (classAccess), kuwaas ayaa lagu xaddidaa. Fasallada la joojiyay (isActive === false) lama tuso.
+async function getTeacherAssignedScope(teacherId: string | undefined, userId?: string) {
   const classes = (await getKv<SchoolClass[]>('classes', [])).filter((c) => c.isActive !== false);
+  const activeIds = new Set(classes.map((c) => c.id));
   const subjects = await getKv<Subject[]>('subjects', []);
+  const timetable = await getKv<TimetableSlot[]>('timetable', []);
   const access = userId ? (await getKv<Record<string, string[]>>('classAccess', {}))[userId] : undefined;
-  if (Array.isArray(access) && access.length > 0) {
-    const allow = new Set(access);
-    const cls = classes.filter((c) => allow.has(c.id));
-    const ids = new Set(cls.map((c) => c.id));
-    return {
-      classIds: ids,
-      subjectIds: new Set(subjects.filter((s) => !s.classId || ids.has(s.classId)).map((s) => s.id)),
-    };
+  const allow = Array.isArray(access) && access.length > 0 ? new Set(access) : null;
+
+  const mine = new Set<string>();
+  if (teacherId) {
+    subjects.forEach((s) => { if (s.teacherId === teacherId) mine.add(s.id); });
+    timetable.forEach((t) => { if (t.teacherId === teacherId && t.subjectId) mine.add(t.subjectId); });
   }
-  return {
-    classIds: new Set(classes.map((c) => c.id)),
-    subjectIds: new Set(subjects.map((s) => s.id)),
-  };
+  let subjectIds: Set<string>;
+  if (mine.size > 0) {
+    subjectIds = new Set(
+      subjects
+        .filter((s) => mine.has(s.id) && (!s.classId || (activeIds.has(s.classId) && (!allow || allow.has(s.classId)))))
+        .map((s) => s.id)
+    );
+  } else if (allow) {
+    subjectIds = new Set(subjects.filter((s) => s.classId && allow.has(s.classId) && activeIds.has(s.classId)).map((s) => s.id));
+  } else {
+    subjectIds = new Set();
+  }
+  const classIds = new Set(
+    subjects.filter((s) => subjectIds.has(s.id) && s.classId).map((s) => s.classId as string)
+  );
+  if (allow && mine.size === 0) classes.forEach((c) => { if (allow.has(c.id)) classIds.add(c.id); });
+  const slotIds = new Set(
+    timetable.filter((t) => teacherId && t.teacherId === teacherId && subjectIds.has(t.subjectId)).map((t) => t.id)
+  );
+  return { classIds, subjectIds, slotIds };
 }
 
 /** Teachers may only take attendance and enter results; this blocks them from anything else. */
@@ -977,7 +993,7 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
 
   // Role-isolated Teacher bootstrap (never leaks finance, staff, invoices, expenses, or unrelated classes)
   if (user.role === 'Teacher') {
-    const { classIds: assignedClassIds, subjectIds: assignedSubjectIds } = await getTeacherAssignedScope(user.linkedTeacherId, user.id);
+    const { classIds: assignedClassIds, subjectIds: assignedSubjectIds, slotIds: assignedSlotIds } = await getTeacherAssignedScope(user.linkedTeacherId, user.id);
     // Macallinka leh rukhsadda 'students:create' wuxuu u baahan yahay dhammaan fasallada si uu arday ugu diiwaangeliyo.
     const canCreateStudents = hasGrant(user, 'students:create') || hasGrant(user, 'students:view_all');
     const hasClassAccess = Array.isArray(((await getKv<Record<string, string[]>>('classAccess', {}))[user.id]));
@@ -1001,10 +1017,8 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
             }
       );
     const scopedStudentIds = new Set(scopedStudents.map((s) => s.id));
-    const scopedSubjects =
-      assignedSubjectIds.size > 0
-        ? subjects.filter((s) => assignedSubjectIds.has(s.id) || (s.classId && assignedClassIds.has(s.classId)))
-        : subjects.filter((s) => s.teacherId === user.linkedTeacherId);
+    const scopedSubjects = subjects.filter((s) => assignedSubjectIds.has(s.id));
+    const teacherTimetable = timetable.filter((t) => assignedSlotIds.has(t.id));
 
     res.json({
       user,
@@ -1023,7 +1037,7 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
       students: scopedStudents,
       attendance: attendance.filter((a) => scopedStudentIds.has(a.studentId)),
       exams,
-      marks: marks.filter((m) => scopedStudentIds.has(m.studentId)),
+      marks: marks.filter((m) => scopedStudentIds.has(m.studentId) && assignedSubjectIds.has(m.subjectId)),
       feeStructures: [],
       invoices: [],
       payments: [],
@@ -1032,7 +1046,7 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
       staff: [],
       leaveRequests: [],
       payroll: [],
-      timetable: [],
+      timetable: teacherTimetable,
       announcements: [],
       tickets: [],
       auditLogs: [],
@@ -3112,14 +3126,17 @@ app.put(
         res.status(400).json({ error: 'Xogta la soo diray waa khalad.' });
         return;
       }
-      const { classIds } = await getTeacherAssignedScope(actor.linkedTeacherId, actor.id);
+      const { classIds, subjectIds } = await getTeacherAssignedScope(actor.linkedTeacherId, actor.id);
       const visibleRows = await db
         .prepare('SELECT id, classId FROM students WHERE isDeleted = 0')
         .all() as unknown as { id: string; classId: string }[];
       const visible = new Set(visibleRows.filter((r) => classIds.has(r.classId)).map((r) => r.id));
-      const incoming = (data as { studentId?: string }[]).filter((r) => r && visible.has(String(r.studentId)));
-      const existing = await getKv<{ studentId?: string }[]>(key, []);
-      data = [...existing.filter((r) => !visible.has(String(r.studentId))), ...incoming];
+      // Macallinku wuxuu qori karaa maadooyinkiisa oo keliya (natiijo iyo xaadirin maado).
+      const owns = (r: { studentId?: string; subjectId?: string }) =>
+        visible.has(String(r.studentId)) && !!r.subjectId && subjectIds.has(String(r.subjectId));
+      const incoming = (data as { studentId?: string; subjectId?: string }[]).filter((r) => r && owns(r));
+      const existing = await getKv<{ studentId?: string; subjectId?: string }[]>(key, []);
+      data = [...existing.filter((r) => !owns(r)), ...incoming];
     }
     const teachersBefore = key === 'teachers' ? await getKv<Teacher[]>('teachers', []) : [];
     await setKv(key, data);

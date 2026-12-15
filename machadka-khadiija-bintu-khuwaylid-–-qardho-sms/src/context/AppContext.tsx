@@ -1944,8 +1944,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveAttendanceBatch = (newRecords: AttendanceRecord[]) => {
     setAttendance((prev) => {
-      const keys = new Set(newRecords.map((r) => `${r.date}_${r.studentId}`));
-      const filtered = prev.filter((r) => !keys.has(`${r.date}_${r.studentId}`));
+      const k = (r: AttendanceRecord) => `${r.date}_${r.studentId}_${r.subjectId || ''}`;
+      const keys = new Set(newRecords.map(k));
+      const filtered = prev.filter((r) => !keys.has(k(r)));
       const next = [...newRecords, ...filtered];
       persistKv('attendance', next, 'CREATE', 'Attendance', `Waxaa la xareeyay xaadirinta ${newRecords.length} arday.`);
       return next;

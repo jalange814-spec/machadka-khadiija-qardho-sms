@@ -64,12 +64,9 @@ export const ExamsModule: React.FC = () => {
     currentRole === 'Administrator' ||
     currentRole === 'Academic Manager';
 
-  const teacherSubjects =
-    currentRole === 'Teacher' && currentUser?.linkedTeacherId
-      ? subjects.filter((s) => s.teacherId === currentUser.linkedTeacherId)
-      : [];
-  const availableSubjects =
-    currentRole === 'Teacher' && teacherSubjects.length > 0 ? teacherSubjects : subjects;
+  // Macallinka: server-ku wuxuu soo diraa maadooyinka uu dhigo oo keliya (jadwalka + maadada loogu qoray).
+  const teacherSubjects = currentRole === 'Teacher' ? subjects : [];
+  const availableSubjects = subjects;
 
   const [activeTab, setActiveTab] = useState<'marks_entry' | 'bulk_matrix' | 'report_cards' | 'exam_certificates' | 'exams_list'>('marks_entry');
 
@@ -154,14 +151,14 @@ export const ExamsModule: React.FC = () => {
   );
 
   // Subjects in selected class (or all subjects if not strictly filtered)
-  const classSubjects = getSubjectsForClass(subjects, classes, selectedClassId);
+  const classSubjects = isTeacher
+    ? subjects.filter((s) => s.classId === selectedClassId)
+    : getSubjectsForClass(subjects, classes, selectedClassId);
 
   // The subject picker only offers the selected class's subjects.
   const subjectsForClass = (() => {
-    const forClass = getSubjectsForClass(availableSubjects, classes, selectedClassId);
-    // Macallinka: haddii maadooyinkiisa aysan fasalkan ku xirnayn, tus maadooyinka fasalka
-    if (forClass.length === 0 && availableSubjects !== subjects) return classSubjects;
-    return forClass;
+    if (isTeacher) return classSubjects;
+    return getSubjectsForClass(availableSubjects, classes, selectedClassId);
   })();
   useEffect(() => {
     if (subjectsForClass.length > 0 && !subjectsForClass.some((s) => s.id === selectedSubjectId)) {

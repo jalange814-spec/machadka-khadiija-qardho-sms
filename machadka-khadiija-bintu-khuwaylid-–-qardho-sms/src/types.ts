@@ -99,6 +99,8 @@ export interface AttendanceRecord {
   studentId: string;
   status: AttendanceStatus;
   remarks?: string;
+  /** Xaadirinta maadada (xiisadda jadwalka). Haddii aysan jirin waa xaadirinta maalinta oo dhan. */
+  subjectId?: string;
 }
 
 export interface StaffAttendanceRecord {

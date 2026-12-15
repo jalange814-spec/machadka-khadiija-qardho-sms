@@ -30,6 +30,8 @@ export const AttendanceModule: React.FC = () => {
   const {
     classes,
     students,
+    subjects,
+    timetable,
     attendance,
     saveAttendanceBatch,
     staff,
@@ -114,12 +116,20 @@ export const AttendanceModule: React.FC = () => {
     clearNavigationIntent();
   }, [navigationIntent, canAccessStaffAttendance, clearNavigationIntent]);
 
-  // Teachers only see classes they teach/supervise if linked, else all classes
+  const isTeacher = currentRole === 'Teacher';
+  const myTeacherId = currentUser?.linkedTeacherId || '';
+  // Xiisadaha jadwalka ee macallinkan (server-ku wuxuu u soo diraa kuwiisa oo keliya)
+  const mySlots = useMemo(
+    () => (isTeacher ? timetable.filter((t) => t.teacherId === myTeacherId) : []),
+    [isTeacher, timetable, myTeacherId]
+  );
+
+  // Macallinka: fasallada jadwalkiisa ku jira oo keliya
   const teacherScopedClasses = useMemo(() => {
-    if (currentRole !== 'Teacher' || !currentUser?.linkedTeacherId) return classes;
-    const assigned = classes.filter((c) => c.classTeacherId === currentUser.linkedTeacherId);
-    return assigned.length > 0 ? assigned : classes;
-  }, [classes, currentRole, currentUser]);
+    if (!isTeacher) return classes;
+    const ids = new Set(mySlots.map((t) => t.classId));
+    return classes.filter((c) => ids.has(c.id));
+  }, [classes, isTeacher, mySlots]);
 
   useEffect(() => {
     if (!teacherScopedClasses.some((c) => c.id === selectedClassId) && teacherScopedClasses[0]) {
@@ -131,6 +141,51 @@ export const AttendanceModule: React.FC = () => {
     (s) => s.classId === selectedClassId && s.status === 'Active'
   );
 
+  // Maalinta taariikhda la doortay (jadwalka: Sabti..Khamiis)
+  const weekday = useMemo(() => {
+    const d = new Date(`${selectedDate}T12:00:00`);
+    return ['Axad', 'Isniin', 'Talaado', 'Arbaco', 'Khamiis', 'Jimce', 'Sabti'][d.getDay()] || '';
+  }, [selectedDate]);
+
+  // Maadooyinka xaadirinta: macallinku wuxuu helaa maadooyinka jadwalkiisa ku qoran oo keliya
+  const attendanceSubjects = useMemo(() => {
+    const subName = (id: string) => subjects.find((x) => x.id === id);
+    if (isTeacher) {
+      const forClass = mySlots.filter((t) => t.classId === selectedClassId);
+      const today = forClass.filter((t) => t.day === weekday);
+      const pick = today.length > 0 ? today : forClass;
+      const seen = new Set<string>();
+      const list: { id: string; label: string; today: boolean }[] = [];
+      [...pick].sort((a, b) => a.period - b.period).forEach((t) => {
+        if (seen.has(t.subjectId)) return;
+        seen.add(t.subjectId);
+        const sub = subName(t.subjectId);
+        list.push({
+          id: t.subjectId,
+          label: `${sub?.nameSomali || sub?.nameArabic || t.subjectId}${sub?.nameArabic && sub?.nameSomali ? ' · ' + sub.nameArabic : ''}${today.length > 0 ? ` (xiisadda ${t.period})` : ''}`,
+          today: today.length > 0,
+        });
+      });
+      return list;
+    }
+    return subjects
+      .filter((x) => x.classId === selectedClassId)
+      .map((x) => ({ id: x.id, label: `${x.nameSomali || x.nameArabic}${x.nameArabic && x.nameSomali ? ' · ' + x.nameArabic : ''}`, today: false }));
+  }, [isTeacher, mySlots, selectedClassId, weekday, subjects]);
+  const teacherHasToday = isTeacher && attendanceSubjects.some((x) => x.today);
+
+  // '' = maalinta oo dhan (maamulka oo keliya)
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
+  useEffect(() => {
+    if (isTeacher) {
+      if (!attendanceSubjects.some((x) => x.id === selectedSubjectId)) {
+        setSelectedSubjectId(attendanceSubjects[0]?.id || '');
+      }
+    } else if (selectedSubjectId && !attendanceSubjects.some((x) => x.id === selectedSubjectId)) {
+      setSelectedSubjectId('');
+    }
+  }, [isTeacher, attendanceSubjects, selectedSubjectId]);
+
   const [attendanceSheet, setAttendanceSheet] = useState<{
     [studentId: string]: { status: AttendanceStatus; remarks: string };
   }>({});
@@ -139,7 +194,10 @@ export const AttendanceModule: React.FC = () => {
     const sheet: { [studentId: string]: { status: AttendanceStatus; remarks: string } } = {};
     classStudents.forEach((student) => {
       const existing = attendance.find(
-        (a) => a.date === selectedDate && a.studentId === student.id
+        (a) =>
+          a.date === selectedDate &&
+          a.studentId === student.id &&
+          (a.subjectId || '') === selectedSubjectId
       );
       if (existing) {
         sheet[student.id] = { status: existing.status, remarks: existing.remarks || '' };
@@ -148,7 +206,7 @@ export const AttendanceModule: React.FC = () => {
       }
     });
     setAttendanceSheet(sheet);
-  }, [selectedDate, selectedClassId, students, attendance]);
+  }, [selectedDate, selectedClassId, selectedSubjectId, students, attendance]);
 
   const handleStatusChange = (studentId: string, status: AttendanceStatus) => {
     setAttendanceSheet((prev) => ({
@@ -176,6 +234,10 @@ export const AttendanceModule: React.FC = () => {
   };
 
   const handleSaveAttendance = () => {
+    if (isTeacher && !selectedSubjectId) {
+      setForbiddenAttemptMsg('Fasalkan jadwalkaaga kuma jiro maado aad dhigto, xaadirin lama keydin karo.');
+      return;
+    }
     const recordsToSave: AttendanceRecord[] = classStudents.map((s, index) => ({
       id: `ATT-${Date.now().toString().slice(-4)}${index}`,
       date: selectedDate,
@@ -183,6 +245,7 @@ export const AttendanceModule: React.FC = () => {
       studentId: s.id,
       status: attendanceSheet[s.id]?.status || 'Present',
       remarks: attendanceSheet[s.id]?.remarks,
+      ...(selectedSubjectId ? { subjectId: selectedSubjectId } : {}),
     }));
 
     saveAttendanceBatch(recordsToSave);
@@ -379,7 +442,7 @@ export const AttendanceModule: React.FC = () => {
       {/* TAB 1: STUDENT ATTENDANCE */}
       {activeTab === 'students' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
             <div>
               <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
                 Dooro Fasalka:
@@ -407,6 +470,28 @@ export const AttendanceModule: React.FC = () => {
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-800 dark:text-slate-100 font-mono-numbers font-medium"
               />
+            </div>
+
+            <div>
+              <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
+                Maadada{isTeacher ? ' (jadwalkaaga)' : ''}:
+              </label>
+              <select
+                value={selectedSubjectId}
+                onChange={(e) => setSelectedSubjectId(e.target.value)}
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-800 dark:text-slate-100 font-semibold"
+              >
+                {!isTeacher && <option value="">— Maalinta oo dhan (fasalka) —</option>}
+                {isTeacher && attendanceSubjects.length === 0 && <option value="">— Maado jadwalka kuma jirto —</option>}
+                {attendanceSubjects.map((x) => (
+                  <option key={x.id} value={x.id}>{x.label}</option>
+                ))}
+              </select>
+              {isTeacher && attendanceSubjects.length > 0 && !teacherHasToday && (
+                <p className="mt-1 text-[10px] text-amber-700 dark:text-amber-300">
+                  {weekday || 'Maalintan'} xiisad kuma lihid fasalkan; waxaa la tusay maadooyinkaaga jadwalka.
+                </p>
+              )}
             </div>
 
             <div className="flex items-end gap-2">
@@ -473,6 +558,7 @@ export const AttendanceModule: React.FC = () => {
               <span className="font-bold text-slate-800 dark:text-slate-100">
                 Liiska Ardayda: {currentClass?.name} ({currentClass?.section}) ·{' '}
                 {currentClass?.shift || 'Subax'} · {selectedDate}
+                {selectedSubjectId ? ` · ${attendanceSubjects.find((x) => x.id === selectedSubjectId)?.label || ''}` : ''}
               </span>
               <button
                 onClick={handleSaveAttendance}

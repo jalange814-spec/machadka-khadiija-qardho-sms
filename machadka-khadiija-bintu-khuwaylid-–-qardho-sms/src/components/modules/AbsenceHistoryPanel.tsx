@@ -6,6 +6,7 @@
 import React, { useMemo, useState } from 'react';
 import { AttendanceRecord, AttendanceStatus, SchoolClass, Student } from '../../types';
 import { downloadCSV } from '../../utils/exportCsv';
+import { useApp } from '../../context/AppContext';
 import { CalendarRange, Download, Search, Users, CalendarDays, ChevronDown, ChevronUp } from 'lucide-react';
 
 type Props = {
@@ -44,6 +45,12 @@ function prettyDate(iso: string): string {
  * maalmihii hore, arday kasta ama maalin kasta.
  */
 export const AbsenceHistoryPanel: React.FC<Props> = ({ classes, students, attendance }) => {
+  const { subjects } = useApp();
+  const subLabel = (r: AttendanceRecord) => {
+    if (!r.subjectId) return '';
+    const sub = subjects.find((x) => x.id === r.subjectId);
+    return ` · ${sub?.nameSomali || sub?.nameArabic || r.subjectId}`;
+  };
   const [fromDate, setFromDate] = useState(isoDaysAgo(30));
   const [toDate, setToDate] = useState(new Date().toISOString().substring(0, 10));
   const [classId, setClassId] = useState<string>('all');
@@ -129,7 +136,7 @@ export const AbsenceHistoryPanel: React.FC<Props> = ({ classes, students, attend
             countOf(g.items, 'Absent'),
             countOf(g.items, 'Late'),
             countOf(g.items, 'Excused'),
-            g.items.map((i) => `${i.date} ${STATUS_LABEL[i.status]}${i.remarks ? ` (${i.remarks})` : ''}`).join(' | '),
+            g.items.map((i) => `${i.date} ${STATUS_LABEL[i.status]}${subLabel(i)}${i.remarks ? ` (${i.remarks})` : ''}`).join(' | '),
           ];
         })
       );
@@ -138,7 +145,7 @@ export const AbsenceHistoryPanel: React.FC<Props> = ({ classes, students, attend
         `maqnaanshaha-maalin-kasta_${fromDate}_${toDate}.csv`,
         ['Taariikhda', 'Ardayga', 'ID', 'Fasalka', 'Xaaladda', 'Sababta'],
         byDay.flatMap(([date, list]) =>
-          list.map((r) => [date, studentMap.get(r.studentId)?.fullName || r.studentId, r.studentId, className(r.classId), STATUS_LABEL[r.status], r.remarks || ''])
+          list.map((r) => [date, studentMap.get(r.studentId)?.fullName || r.studentId, r.studentId, className(r.classId), STATUS_LABEL[r.status] + subLabel(r), r.remarks || ''])
         )
       );
     }
@@ -337,7 +344,7 @@ export const AbsenceHistoryPanel: React.FC<Props> = ({ classes, students, attend
                     <div className="px-4 pb-3 flex flex-wrap gap-1.5">
                       {g.items.map((r) => (
                         <span key={r.id} className={`px-2 py-1 rounded-md border ${STATUS_STYLE[r.status]}`}>
-                          {prettyDate(r.date)} · {STATUS_LABEL[r.status]}
+                          {prettyDate(r.date)} · {STATUS_LABEL[r.status]}{subLabel(r)}
                           {r.remarks ? ` · ${r.remarks}` : ''}
                         </span>
                       ))}
@@ -361,7 +368,7 @@ export const AbsenceHistoryPanel: React.FC<Props> = ({ classes, students, attend
                   {list.map((r) => (
                     <span key={r.id} className={`px-2 py-1 rounded-md border ${STATUS_STYLE[r.status]}`}>
                       {studentMap.get(r.studentId)?.fullName || r.studentId}
-                      <span className="opacity-70"> · {className(r.classId)} · {STATUS_LABEL[r.status]}</span>
+                      <span className="opacity-70"> · {className(r.classId)} · {STATUS_LABEL[r.status]}{subLabel(r)}</span>
                       {r.remarks ? ` · ${r.remarks}` : ''}
                     </span>
                   ))}
