@@ -12,6 +12,9 @@ import {
   generateMachadStudentUsername,
 } from '../../context/AppContext';
 import { PortalLoginModule } from './PortalLoginModule';
+
+// Ardaygu ma beddeli karo furaha: maamulka ayaa bixiya (qaybta beddelka waa qarsoon tahay).
+const STUDENT_CAN_CHANGE_PASSWORD = false;
 import {
   Key,
   Award,
@@ -108,7 +111,7 @@ export const StudentPortalModule: React.FC = () => {
     if (navigationIntent?.module !== 'student_portal') return;
     const t = navigationIntent.tab as PortalTab | undefined;
     if (t && ['overview', 'exams', 'attendance', 'fees', 'announcements', 'timetable', 'security'].includes(t)) {
-      if (t === 'security' && currentRole !== 'Student') {
+      if (t === 'security' && (currentRole !== 'Student' || !STUDENT_CAN_CHANGE_PASSWORD)) {
         setActiveTab('overview');
       } else {
         setActiveTab(t);
@@ -136,6 +139,7 @@ export const StudentPortalModule: React.FC = () => {
   }
 
   const mustForcePasswordChange =
+    STUDENT_CAN_CHANGE_PASSWORD &&
     currentRole === 'Student' &&
     // Hal meel oo kaliya: akoonka (currentUser). Haddii kale ardaygu laba jeer ayuu password beddeli jiray.
     Boolean(currentUser?.mustChangePassword);
@@ -551,7 +555,7 @@ export const StudentPortalModule: React.FC = () => {
               {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
               {copied ? 'Koobiyay' : 'Koobiyeey'}
             </button>
-            {currentRole === 'Student' && (
+            {currentRole === 'Student' && STUDENT_CAN_CHANGE_PASSWORD && (
               <button
                 type="button"
                 onClick={() => handleTabChange('security')}
@@ -651,7 +655,7 @@ export const StudentPortalModule: React.FC = () => {
             Jadwalka Casharrada ({studentTimetable.length})
           </button>
         )}
-        {currentRole === 'Student' && (
+        {currentRole === 'Student' && STUDENT_CAN_CHANGE_PASSWORD && (
           <button
             onClick={() => handleTabChange('security')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1.5 ${
@@ -1256,7 +1260,7 @@ export const StudentPortalModule: React.FC = () => {
       )}
 
       {/* TAB 7: SECURITY / CHANGE PASSWORD (OWN ACCOUNT ONLY) */}
-      {activeTab === 'security' && currentRole === 'Student' && (
+      {activeTab === 'security' && currentRole === 'Student' && STUDENT_CAN_CHANGE_PASSWORD && (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 max-w-lg space-y-4 text-xs">
           <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center">
