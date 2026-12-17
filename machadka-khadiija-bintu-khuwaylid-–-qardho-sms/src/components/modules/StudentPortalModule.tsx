@@ -335,6 +335,30 @@ export const StudentPortalModule: React.FC = () => {
   const studentMarks = marks.filter(
     (m) => m.studentId === currentStudent.id && (isAdminRole || publishedExamIds.has(m.examId))
   );
+  // Natiijo isku-dhafan: maado kasta = bille (EXAM-01) + kal-ka dambe (EXAM-02)
+  const gradeOf = (p: number) =>
+    p >= 95 ? 'A+' : p >= 85 ? 'A' : p >= 75 ? 'B+' : p >= 65 ? 'B' : p >= 55 ? 'C+' : p >= 50 ? 'C' : p >= 40 ? 'D' : 'F';
+  const remarkOf = (p: number) =>
+    p >= 90 ? 'Aad u fiican' : p >= 75 ? 'Fiican' : p >= 60 ? 'Wanaagsan' : p >= 50 ? 'Dhexdhexaad' : 'U baahan dadaal';
+  const combinedRows = (() => {
+    const bySub = new Map<string, { subjectId: string; bille: number | null; final: number | null; other: number; max: number }>();
+    for (const m of studentMarks) {
+      const r = bySub.get(m.subjectId) || { subjectId: m.subjectId, bille: null, final: null, other: 0, max: 0 };
+      if (m.examId === 'EXAM-01') r.bille = (r.bille ?? 0) + m.marksObtained;
+      else if (m.examId === 'EXAM-02') r.final = (r.final ?? 0) + m.marksObtained;
+      else r.other += m.marksObtained;
+      r.max += m.maxMarks;
+      bySub.set(m.subjectId, r);
+    }
+    return Array.from(bySub.values()).map((r) => {
+      const total = (r.bille ?? 0) + (r.final ?? 0) + r.other;
+      const max = Math.max(r.max, 100);
+      const pct = (total / max) * 100;
+      return { ...r, total, max, grade: gradeOf(pct), remark: remarkOf(pct) };
+    });
+  })();
+  const combinedTotal = combinedRows.reduce((s, r) => s + r.total, 0);
+  const combinedMax = combinedRows.reduce((s, r) => s + r.max, 0);
   const studentAttendance = attendance.filter((a) => a.studentId === currentStudent.id);
   const studentInvoices = invoices.filter((i) => i.studentId === currentStudent.id);
   const studentPayments = payments.filter((p) => p.studentId === currentStudent.id);
@@ -582,7 +606,7 @@ export const StudentPortalModule: React.FC = () => {
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          Natiijooyinka Imtixaanka ({studentMarks.length})
+          Natiijooyinka Imtixaanka ({combinedRows.length})
         </button>
         <button
           onClick={() => handleTabChange('attendance')}
@@ -906,53 +930,68 @@ export const StudentPortalModule: React.FC = () => {
               <thead>
                 <tr className="bg-slate-50/50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
                   <th className="px-4 py-3">Maadada (Subject)</th>
-                  <th className="px-3 py-3 text-center">Max Marks</th>
-                  <th className="px-3 py-3 text-center">Buundada</th>
+                  <th className="px-3 py-3 text-center">Bille (20)</th>
+                  <th className="px-3 py-3 text-center">Kal-ka dambe (80)</th>
+                  <th className="px-3 py-3 text-center">Wadarta (100)</th>
                   <th className="px-3 py-3 text-center">Heerka</th>
                   <th className="px-4 py-3">Faallo (Remarks)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {studentMarks.length > 0 ? (
-                  studentMarks.map((m) => {
-                    const sub = subjects.find((s) => s.id === m.subjectId);
-
-                    return (
-                      <tr key={m.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
-                        <td className="px-4 py-2.5">
-                          <div className="font-bold text-slate-900 dark:text-slate-100">
-                            {sub?.nameSomali || 'Maado'}
-                          </div>
-                          <div className="text-[11px] font-arabic text-amber-700 dark:text-amber-400">
-                            {sub?.nameArabic}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-center font-mono-numbers text-slate-500">
-                          {m.maxMarks}
-                        </td>
-                        <td className="px-3 py-2.5 text-center font-mono-numbers font-bold text-slate-900 dark:text-slate-100 text-sm">
-                          {m.marksObtained}
-                        </td>
-                        <td className="px-3 py-2.5 text-center font-bold">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[11px] ${
-                              m.grade.startsWith('A')
-                                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
-                                : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300'
-                            }`}
-                          >
-                            {m.grade}
-                          </span>
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-600 dark:text-slate-400">
-                          {m.remarks}
-                        </td>
-                      </tr>
-                    );
-                  })
+                {combinedRows.length > 0 ? (
+                  <>
+                    {combinedRows.map((r) => {
+                      const sub = subjects.find((s) => s.id === r.subjectId);
+                      return (
+                        <tr key={r.subjectId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                          <td className="px-4 py-2.5">
+                            <div className="font-bold text-slate-900 dark:text-slate-100">
+                              {sub?.nameSomali || 'Maado'}
+                            </div>
+                            <div className="text-[11px] font-arabic text-amber-700 dark:text-amber-400">
+                              {sub?.nameArabic}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-center font-mono-numbers text-slate-600 dark:text-slate-300">
+                            {r.bille ?? '—'}
+                          </td>
+                          <td className="px-3 py-2.5 text-center font-mono-numbers text-slate-600 dark:text-slate-300">
+                            {r.final ?? '—'}
+                          </td>
+                          <td className="px-3 py-2.5 text-center font-mono-numbers font-bold text-slate-900 dark:text-slate-100 text-sm">
+                            {Math.round(r.total * 100) / 100}
+                          </td>
+                          <td className="px-3 py-2.5 text-center font-bold">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[11px] ${
+                                r.grade.startsWith('A')
+                                  ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                                  : r.grade === 'F'
+                                  ? 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300'
+                                  : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300'
+                              }`}
+                            >
+                              {r.grade}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-600 dark:text-slate-400">{r.remark}</td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="bg-slate-50 dark:bg-slate-800/60 font-bold">
+                      <td className="px-4 py-3 text-slate-900 dark:text-slate-100">Wadarta Guud</td>
+                      <td colSpan={2}></td>
+                      <td className="px-3 py-3 text-center font-mono-numbers text-sm text-slate-900 dark:text-slate-100">
+                        {Math.round(combinedTotal * 100) / 100} / {combinedMax}
+                      </td>
+                      <td className="px-3 py-3 text-center font-mono-numbers text-emerald-700 dark:text-emerald-400" colSpan={2}>
+                        {combinedMax > 0 ? ((combinedTotal / combinedMax) * 100).toFixed(1) : 0}%
+                      </td>
+                    </tr>
+                  </>
                 ) : (
                   <tr>
-                    <td colSpan={5} className="text-center py-8 text-slate-400">
+                    <td colSpan={6} className="text-center py-8 text-slate-400">
                       Weli natiijo imtixaan oo la shaaciyay ma jirto.
                     </td>
                   </tr>
