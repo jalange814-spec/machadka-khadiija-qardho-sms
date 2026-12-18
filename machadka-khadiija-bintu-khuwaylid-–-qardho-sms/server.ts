@@ -859,7 +859,7 @@ app.put('/api/me/photo', requireAuth, async (req: AuthenticatedRequest, res: Res
 // ============================================================
 // ROLE-SCOPED BOOTSTRAP
 // ============================================================
-// Liiska sharafta: 10-ka arday ee ugu sarreeya machadka (imtixaannada la shaaciyay oo keliya).
+// Liiska sharafta: 10-ka arday ee ugu sarreeya machadka.
 app.get('/api/honor-roll', requireAuth, async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const [classes, subjects, exams, marks] = await Promise.all([
@@ -868,7 +868,8 @@ app.get('/api/honor-roll', requireAuth, async (_req: AuthenticatedRequest, res: 
       getKv<Examination[]>('exams', []),
       getKv<ExamMark[]>('marks', []),
     ]);
-    const published = new Set(exams.filter((e) => e.status === 'Published').map((e) => e.id));
+    // Bille + Kal-ka dambe: dhammaan imtixaannada (Draft-ka EXAM-02 sidoo kale), sida posterka.
+    const published = new Set(exams.map((e) => e.id));
     const rows = (await db
       .prepare("SELECT id, fullName, arabicName, gender, classId, shift FROM students WHERE isDeleted = 0 AND status = 'Active'")
       .all()) as unknown as Pick<DbStudentRow, 'id' | 'fullName' | 'arabicName' | 'gender' | 'classId' | 'shift'>[];
