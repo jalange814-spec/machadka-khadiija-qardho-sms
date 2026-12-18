@@ -859,6 +859,55 @@ app.put('/api/me/photo', requireAuth, async (req: AuthenticatedRequest, res: Res
 // ============================================================
 // ROLE-SCOPED BOOTSTRAP
 // ============================================================
+// Liiska sharafta: 10-ka arday ee ugu sarreeya machadka (imtixaannada la shaaciyay oo keliya).
+app.get('/api/honor-roll', requireAuth, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const [classes, subjects, exams, marks] = await Promise.all([
+      getKv<SchoolClass[]>('classes', []),
+      getKv<Subject[]>('subjects', []),
+      getKv<Examination[]>('exams', []),
+      getKv<ExamMark[]>('marks', []),
+    ]);
+    const published = new Set(exams.filter((e) => e.status === 'Published').map((e) => e.id));
+    const rows = (await db
+      .prepare("SELECT id, fullName, arabicName, gender, classId, shift FROM students WHERE isDeleted = 0 AND status = 'Active'")
+      .all()) as unknown as Pick<DbStudentRow, 'id' | 'fullName' | 'arabicName' | 'gender' | 'classId' | 'shift'>[];
+    const subjCount = new Map<string, number>();
+    for (const s of subjects) subjCount.set(s.classId, (subjCount.get(s.classId) || 0) + 1);
+    const totals = new Map<string, number>();
+    for (const m of marks) {
+      if (!published.has(m.examId)) continue;
+      totals.set(m.studentId, (totals.get(m.studentId) || 0) + (Number(m.marksObtained) || 0));
+    }
+    const list = rows
+      .filter((r) => totals.has(r.id) && (subjCount.get(r.classId) || 0) > 0)
+      .map((r) => {
+        const cls = classes.find((c) => c.id === r.classId);
+        const pct = (totals.get(r.id)! / ((subjCount.get(r.classId) || 1) * 100)) * 100;
+        return {
+          studentId: r.id,
+          fullName: r.fullName,
+          arabicName: r.arabicName,
+          gender: r.gender,
+          className: cls?.name || '',
+          shift: r.shift || cls?.shift || '',
+          percentage: Math.round(pct * 10) / 10,
+        };
+      })
+      .sort((a, b) => b.percentage - a.percentage);
+    let rank = 0;
+    let prev: number | null = null;
+    const top = list.slice(0, 10).map((s, i) => {
+      if (s.percentage !== prev) { rank = i + 1; prev = s.percentage; }
+      return { ...s, rank };
+    });
+    res.json({ top, publishedExams: published.size });
+  } catch (err) {
+    console.error('honor-roll error', err);
+    res.status(500).json({ error: 'Liiska sharafta lama soo saari karo.' });
+  }
+});
+
 app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.authUser!;
   // Independent reads: run them together instead of one round trip after another.

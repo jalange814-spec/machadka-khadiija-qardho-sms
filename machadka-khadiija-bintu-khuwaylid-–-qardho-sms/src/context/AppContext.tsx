@@ -138,6 +138,7 @@ export interface GlobalSearchParams {
 }
 
 interface AppContextType {
+  apiFetch: (url: string, options?: RequestInit) => Promise<Response>;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   isBootstrapping: boolean;
@@ -2970,6 +2971,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   return (
     <AppContext.Provider
       value={{
+        apiFetch,
         theme,
         toggleTheme,
         isBootstrapping,

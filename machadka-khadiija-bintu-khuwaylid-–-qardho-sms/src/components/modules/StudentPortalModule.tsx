@@ -12,6 +12,7 @@ import {
   generateMachadStudentUsername,
 } from '../../context/AppContext';
 import { PortalLoginModule } from './PortalLoginModule';
+import { HonorRoll } from '../HonorRoll';
 
 // Ardaygu ma beddeli karo furaha: maamulka ayaa bixiya (qaybta beddelka waa qarsoon tahay).
 const STUDENT_CAN_CHANGE_PASSWORD = false;
@@ -673,6 +674,7 @@ export const StudentPortalModule: React.FC = () => {
       {/* TAB 1: OVERVIEW + VIEW-ONLY DIGITAL STUDENT ID CARD */}
       {activeTab === 'overview' && (
         <div className="space-y-5">
+          <HonorRoll />
           {/* KPIs */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
