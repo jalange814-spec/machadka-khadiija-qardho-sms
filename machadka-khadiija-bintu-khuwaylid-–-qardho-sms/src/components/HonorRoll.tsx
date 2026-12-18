@@ -17,14 +17,20 @@ interface HonorRow {
   percentage: number;
 }
 
+/** Bogga hore: 10 maalmood oo keliya (18–27 Dec 2026, waqtiga Soomaaliya). Bogga gaarka ah had iyo jeer wuu muuqdaa. */
+export const HONOR_ROLL_HOME_UNTIL = Date.parse('2026-12-28T00:00:00+03:00');
+export const honorRollOnHome = () => Date.now() < HONOR_ROLL_HOME_UNTIL;
+
 const SHIFT_SO: Record<string, string> = { Subax: 'Subax', Galab: 'Galab', Habeen: 'Habeen' };
 
-export function HonorRoll() {
+export function HonorRoll({ temporary = false }: { temporary?: boolean }) {
   const { apiFetch } = useApp();
   const [rows, setRows] = useState<HonorRow[] | null>(null);
   const [error, setError] = useState(false);
 
+  const hidden = temporary && !honorRollOnHome();
   useEffect(() => {
+    if (hidden) return;
     let alive = true;
     apiFetch('/api/honor-roll')
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
@@ -33,9 +39,9 @@ export function HonorRoll() {
     return () => {
       alive = false;
     };
-  }, [apiFetch]);
+  }, [apiFetch, hidden]);
 
-  if (error || (rows && rows.length === 0)) return null;
+  if (hidden || error || (rows && rows.length === 0)) return null;
 
   const avatar = (r: HonorRow) =>
     r.gender === 'Male' || r.shift === 'Habeen' ? '/assets/honor/thobe.jpg' : '/assets/honor/niqab.jpg';

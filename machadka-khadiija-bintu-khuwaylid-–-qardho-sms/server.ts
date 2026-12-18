@@ -874,11 +874,25 @@ app.get('/api/honor-roll', requireAuth, async (_req: AuthenticatedRequest, res: 
       .prepare("SELECT id, fullName, arabicName, gender, classId, shift FROM students WHERE isDeleted = 0 AND status = 'Active'")
       .all()) as unknown as Pick<DbStudentRow, 'id' | 'fullName' | 'arabicName' | 'gender' | 'classId' | 'shift'>[];
     const subjCount = new Map<string, number>();
-    for (const s of subjects) subjCount.set(s.classId, (subjCount.get(s.classId) || 0) + 1);
-    const totals = new Map<string, number>();
+    const subjClass = new Map<string, string>();
+    for (const s of subjects) {
+      subjCount.set(s.classId, (subjCount.get(s.classId) || 0) + 1);
+      subjClass.set(s.id, s.classId);
+    }
+    const classOf = new Map(rows.map((r) => [r.id, r.classId] as const));
+    // Maado kasta: bille + kal-ka dambe (ugu badnaan 100). Maadooyinka aan fasalka ka mid ahayn lama tiriyo.
+    const perSubject = new Map<string, number>();
     for (const m of marks) {
       if (!published.has(m.examId)) continue;
-      totals.set(m.studentId, (totals.get(m.studentId) || 0) + (Number(m.marksObtained) || 0));
+      const cls = classOf.get(m.studentId);
+      if (!cls || subjClass.get(m.subjectId) !== cls) continue;
+      const key = m.studentId + '|' + m.subjectId;
+      perSubject.set(key, (perSubject.get(key) || 0) + (Number(m.marksObtained) || 0));
+    }
+    const totals = new Map<string, number>();
+    for (const [key, v] of perSubject) {
+      const sid = key.split('|')[0];
+      totals.set(sid, (totals.get(sid) || 0) + Math.min(100, v));
     }
     const list = rows
       .filter((r) => totals.has(r.id) && (subjCount.get(r.classId) || 0) > 0)

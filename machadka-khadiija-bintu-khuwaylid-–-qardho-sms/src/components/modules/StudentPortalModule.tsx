@@ -44,7 +44,8 @@ type PortalTab =
   | 'fees'
   | 'announcements'
   | 'timetable'
-  | 'security';
+  | 'security'
+  | 'top10';
 
 export const StudentPortalModule: React.FC = () => {
   const {
@@ -111,7 +112,7 @@ export const StudentPortalModule: React.FC = () => {
   useEffect(() => {
     if (navigationIntent?.module !== 'student_portal') return;
     const t = navigationIntent.tab as PortalTab | undefined;
-    if (t && ['overview', 'exams', 'attendance', 'fees', 'announcements', 'timetable', 'security'].includes(t)) {
+    if (t && ['overview', 'exams', 'attendance', 'fees', 'announcements', 'timetable', 'security', 'top10'].includes(t)) {
       if (t === 'security' && (currentRole !== 'Student' || !STUDENT_CAN_CHANGE_PASSWORD)) {
         setActiveTab('overview');
       } else {
@@ -656,6 +657,17 @@ export const StudentPortalModule: React.FC = () => {
             Jadwalka Casharrada ({studentTimetable.length})
           </button>
         )}
+        <button
+          onClick={() => handleTabChange('top10')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1.5 ${
+            activeTab === 'top10'
+              ? 'bg-[#005A51] text-white'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Award className="w-3.5 h-3.5" />
+          Top 10 Ardayda
+        </button>
         {currentRole === 'Student' && STUDENT_CAN_CHANGE_PASSWORD && (
           <button
             onClick={() => handleTabChange('security')}
@@ -671,10 +683,12 @@ export const StudentPortalModule: React.FC = () => {
         )}
       </div>
 
+      {activeTab === 'top10' && <HonorRoll />}
+
       {/* TAB 1: OVERVIEW + VIEW-ONLY DIGITAL STUDENT ID CARD */}
       {activeTab === 'overview' && (
         <div className="space-y-5">
-          <HonorRoll />
+          <HonorRoll temporary />
           {/* KPIs */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">

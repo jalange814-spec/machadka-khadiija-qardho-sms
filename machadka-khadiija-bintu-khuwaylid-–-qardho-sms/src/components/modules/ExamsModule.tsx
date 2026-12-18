@@ -7,6 +7,7 @@ import { autoRemark } from '../../utils/autoRemark';
 import React, { useState, useEffect, useRef } from 'react';
 import { getSubjectsForClass } from '../../utils/classSubjects';
 import { useApp } from '../../context/AppContext';
+import { HonorRoll } from '../HonorRoll';
 import { Examination, ExamMark } from '../../types';
 import { downloadCSV } from '../../utils/exportCsv';
 import { SplitResultsImport } from './SplitResultsImport';
@@ -68,7 +69,7 @@ export const ExamsModule: React.FC = () => {
   const teacherSubjects = currentRole === 'Teacher' ? subjects : [];
   const availableSubjects = subjects;
 
-  const [activeTab, setActiveTab] = useState<'marks_entry' | 'bulk_matrix' | 'report_cards' | 'exam_certificates' | 'exams_list'>('marks_entry');
+  const [activeTab, setActiveTab] = useState<'marks_entry' | 'bulk_matrix' | 'report_cards' | 'exam_certificates' | 'exams_list' | 'top10'>('marks_entry');
 
   // Selected filters
   const [selectedExamId, setSelectedExamId] = useState<string>(exams[0]?.id || 'EXAM-01');
@@ -95,7 +96,7 @@ export const ExamsModule: React.FC = () => {
     const { tab, action } = navigationIntent;
     if (
       tab &&
-      (isTeacher ? ['marks_entry', 'bulk_matrix'] : ['marks_entry', 'bulk_matrix', 'report_cards', 'exam_certificates', 'exams_list']).includes(tab)
+      (isTeacher ? ['marks_entry', 'bulk_matrix'] : ['marks_entry', 'bulk_matrix', 'report_cards', 'exam_certificates', 'exams_list', 'top10']).includes(tab)
     ) {
       setActiveTab(tab as typeof activeTab);
     }
@@ -639,9 +640,20 @@ export const ExamsModule: React.FC = () => {
             >
               Jadwalka Imtixaanaadka
             </button>)}
+            {!isTeacher && (<button
+              onClick={() => setActiveTab('top10')}
+              className={`px-3 py-1.5 rounded-md transition-colors flex items-center gap-1 ${
+                activeTab === 'top10' ? 'bg-white dark:bg-slate-900 text-[#005A51] dark:text-amber-300 shadow-2xs font-bold' : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Award className="w-3.5 h-3.5 text-amber-500" />
+              Top 10 Ardayda
+            </button>)}
           </div>
         </div>
       </div>
+
+      {activeTab === 'top10' && !isTeacher && <HonorRoll />}
 
       {/* TAB 1: SINGLE SUBJECT MARKS ENTRY */}
       {activeTab === 'marks_entry' && (

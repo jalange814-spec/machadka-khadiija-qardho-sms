@@ -506,7 +506,7 @@ export const DashboardModule: React.FC = () => {
       )}
 
       {/* Liiska sharafta */}
-      <HonorRoll />
+      <HonorRoll temporary />
 
       {/* KPI cards */}
       <div className={`grid grid-cols-1 sm:grid-cols-2 ${kpis.length >= 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4'} gap-4`}>
