@@ -13,6 +13,7 @@ import {
   generateMachadStudentUsername,
 } from '../../context/AppContext';
 import { Printer, X, Download, ShieldCheck, Award, Edit, Trash2, RotateCcw, Save, Calendar, Clock } from 'lucide-react';
+import { classResult } from '../../utils/classAverage';
 
 export const PrintModal: React.FC = () => {
   const {
@@ -952,15 +953,11 @@ export const PrintModal: React.FC = () => {
                       <tr className="bg-teal-50/60 font-bold">
                         <td className="border border-slate-200 px-3 py-2">Isugeyn (Total / Average):</td>
                         <td className="border border-slate-200 px-3 py-2 text-center font-mono-numbers">
-                          {marks.reduce((sum, m) => sum + m.maxMarks, 0)}
+                          {classResult(marks, subjects.filter((x) => x.classId === student?.classId).map((x) => x.id)).max}
                         </td>
                         <td className="border border-slate-200 px-3 py-2 text-center font-mono-numbers text-[#005A51] text-sm">
-                          {marks.reduce((sum, m) => sum + m.marksObtained, 0)} (
-                          {(
-                            (marks.reduce((sum, m) => sum + m.marksObtained, 0) /
-                              (marks.reduce((sum, m) => sum + (m.maxMarks || 100), 0) || 1)) *
-                            100
-                          ).toFixed(1)}
+                          {classResult(marks, subjects.filter((x) => x.classId === student?.classId).map((x) => x.id)).got} (
+                          {classResult(marks, subjects.filter((x) => x.classId === student?.classId).map((x) => x.id)).pct.toFixed(1)}
                           %)
                         </td>
                         <td colSpan={2} className="border border-slate-200 px-3 py-2 text-center text-emerald-700">
@@ -996,8 +993,9 @@ export const PrintModal: React.FC = () => {
             {/* 4B. OFFICIAL EXAM CERTIFICATE (SHAHAADO IMTIXAAN) */}
             {type === 'exam_certificate' && student && (() => {
               const certMarks = marks || [];
-              const totalObtained = certMarks.reduce((sum, m) => sum + m.marksObtained, 0);
-              const totalMax = certMarks.reduce((sum, m) => sum + m.maxMarks, 0);
+              const certRes = classResult(certMarks, subjects.filter((x) => x.classId === student.classId).map((x) => x.id));
+              const totalObtained = certRes.got;
+              const totalMax = certMarks.length ? certRes.max : 0;
               const pct = totalMax > 0 ? Math.round((totalObtained / totalMax) * 100) : 0;
               const overallGrade =
                 pct >= 95 ? 'A+' : pct >= 90 ? 'A' : pct >= 85 ? 'B+' : pct >= 80 ? 'B' : pct >= 70 ? 'C+' : pct >= 60 ? 'C' : pct >= 50 ? 'D' : 'F';

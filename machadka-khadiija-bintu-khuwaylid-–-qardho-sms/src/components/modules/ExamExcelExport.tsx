@@ -58,6 +58,9 @@ export function exportClassResultsExcel({ classId, examIds, classes, subjects, s
         max += ms.reduce((a, m) => a + (Number(m.maxMarks) || chosen.find((e) => e.id === m.examId)?.maxMarks || 0), 0);
         return got;
       });
+      // Maado aan buundo lahayn: 0 ayay ku gashaa celceliska (loo qaybiyo dhammaan maadooyinka fasalka).
+      const entered = cells.filter((c) => c !== '').length;
+      if (entered > 0 && entered < subs.length) max += (max / entered) * (subs.length - entered);
       return { st, cells, tot, max };
     })
     .sort((a, b) => b.tot - a.tot || a.st.fullName.localeCompare(b.st.fullName));

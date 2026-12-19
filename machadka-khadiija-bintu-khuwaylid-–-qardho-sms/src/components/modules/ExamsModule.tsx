@@ -8,6 +8,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { getSubjectsForClass } from '../../utils/classSubjects';
 import { useApp } from '../../context/AppContext';
 import { HonorRoll } from '../HonorRoll';
+import { classResult } from '../../utils/classAverage';
 import { Examination, ExamMark } from '../../types';
 import { downloadCSV } from '../../utils/exportCsv';
 import { SplitResultsImport } from './SplitResultsImport';
@@ -525,12 +526,16 @@ export const ExamsModule: React.FC = () => {
           maxMarks: reportExams.reduce((n, e) => n + (e.maxMarks || 100), 0),
         };
   // Kaalinta fasalka: boqolkiiba isugeynta (arday aan buundo lahayn kaalin ma helo)
+  const classSubjectIdsForAvg = (() => {
+    const direct = subjects.filter((s) => s.classId === selectedClassId).map((s) => s.id);
+    return direct.length ? direct : classSubjects.map((s) => s.id);
+  })();
   const rankInfo = (() => {
     const rows = classStudents.map((st) => {
       const ms = combinedMarksFor(st.id);
-      const max = ms.reduce((n, m) => n + m.maxMarks, 0);
-      const got = ms.reduce((n, m) => n + m.marksObtained, 0);
-      return { st, pct: max > 0 ? got / max : -1, got };
+      if (ms.length === 0) return { st, pct: -1, got: 0 };
+      const r = classResult(ms, classSubjectIdsForAvg);
+      return { st, pct: r.max > 0 ? r.got / r.max : -1, got: r.got };
     });
     const scored = rows.filter((r) => r.pct >= 0).sort((a, b) => b.pct - a.pct || b.got - a.got);
     const rankOf = new Map<string, number>();
@@ -1100,8 +1105,9 @@ export const ExamsModule: React.FC = () => {
                 .some((v) => String(v).toLowerCase().includes(q));
             }).map(({ st, rank }) => {
               const studentMarks = combinedMarksFor(st.id);
-              const totalObtained = studentMarks.reduce((sum, m) => sum + m.marksObtained, 0);
-              const totalMax = studentMarks.reduce((sum, m) => sum + m.maxMarks, 0);
+              const res = classResult(studentMarks, classSubjectIdsForAvg);
+              const totalObtained = res.got;
+              const totalMax = studentMarks.length ? res.max : 0;
               const percentage = totalMax > 0 ? Math.round((totalObtained / totalMax) * 100) : 0;
 
               return (
@@ -1248,8 +1254,9 @@ export const ExamsModule: React.FC = () => {
               const studentMarks = marks.filter(
                 (m) => m.studentId === st.id && m.examId === selectedExamId
               );
-              const totalObtained = studentMarks.reduce((sum, m) => sum + m.marksObtained, 0);
-              const totalMax = studentMarks.reduce((sum, m) => sum + m.maxMarks, 0);
+              const res = classResult(studentMarks, classSubjectIdsForAvg);
+              const totalObtained = res.got;
+              const totalMax = studentMarks.length ? res.max : 0;
               const percentage = totalMax > 0 ? Math.round((totalObtained / totalMax) * 100) : 0;
               const overallGrade = calculateGrade(percentage);
               const cls = classes.find((c) => c.id === st.classId);

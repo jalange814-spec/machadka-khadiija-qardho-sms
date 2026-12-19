@@ -13,6 +13,7 @@ import {
 } from '../../context/AppContext';
 import { PortalLoginModule } from './PortalLoginModule';
 import { HonorRoll } from '../HonorRoll';
+import { classResult } from '../../utils/classAverage';
 
 // Ardaygu ma beddeli karo furaha: maamulka ayaa bixiya (qaybta beddelka waa qarsoon tahay).
 const STUDENT_CAN_CHANGE_PASSWORD = false;
@@ -363,8 +364,13 @@ export const StudentPortalModule: React.FC = () => {
       return { ...r, total, max, grade: gradeOf(pct), remark: remarkOf(pct) };
     });
   })();
-  const combinedTotal = combinedRows.reduce((s, r) => s + r.total, 0);
-  const combinedMax = combinedRows.reduce((s, r) => s + r.max, 0);
+  const classSubjectIdsForAvg = subjects.filter((s) => s.classId === currentStudent.classId).map((s) => s.id);
+  const combinedRes = classResult(
+    combinedRows.map((r) => ({ subjectId: r.subjectId, marksObtained: r.total, maxMarks: r.max })),
+    classSubjectIdsForAvg
+  );
+  const combinedTotal = combinedRes.got;
+  const combinedMax = combinedRows.length ? combinedRes.max : 0;
   const studentAttendance = attendance.filter((a) => a.studentId === currentStudent.id);
   const studentInvoices = invoices.filter((i) => i.studentId === currentStudent.id);
   const studentPayments = payments.filter((p) => p.studentId === currentStudent.id);
@@ -377,8 +383,8 @@ export const StudentPortalModule: React.FC = () => {
   });
 
   // Stats
-  const totalScore = studentMarks.reduce((sum, m) => sum + m.marksObtained, 0);
-  const totalMax = studentMarks.reduce((sum, m) => sum + m.maxMarks, 0);
+  const totalScore = combinedTotal;
+  const totalMax = combinedMax;
   const avgPercentage = totalMax > 0 ? Math.round((totalScore / totalMax) * 100) : 0;
 
   const totalAtt = studentAttendance.length;
