@@ -960,9 +960,18 @@ export const PrintModal: React.FC = () => {
                           {classResult(marks, subjects.filter((x) => x.classId === student?.classId).map((x) => x.id)).pct.toFixed(1)}
                           %)
                         </td>
-                        <td colSpan={2} className="border border-slate-200 px-3 py-2 text-center text-emerald-700">
-                          Gudbay (Passed)
-                        </td>
+                        {(() => {
+                          const passed =
+                            classResult(marks, subjects.filter((x) => x.classId === student?.classId).map((x) => x.id)).pct >= 50;
+                          return (
+                            <td
+                              colSpan={2}
+                              className={`border border-slate-200 px-3 py-2 text-center ${passed ? 'text-emerald-700' : 'text-red-600'}`}
+                            >
+                              {passed ? 'Gudbay (Passed)' : 'Dhacay (Failed)'}
+                            </td>
+                          );
+                        })()}
                       </tr>
                       {rank ? (
                         <tr className="bg-amber-50 font-bold">
