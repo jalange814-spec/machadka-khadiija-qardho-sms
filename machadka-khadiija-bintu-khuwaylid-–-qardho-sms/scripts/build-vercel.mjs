@@ -75,6 +75,7 @@ fs.writeFileSync(
           headers: { 'cache-control': 'no-cache, no-store, must-revalidate' },
           continue: true,
         },
+        { src: '^/privacy/?$', dest: '/privacy.html' },
         { handle: 'filesystem' },
         { src: '^/(.*)$', dest: '/index.html' },
       ],
