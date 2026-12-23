@@ -260,6 +260,17 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
 
   req.authUser = sanitizeUser(userRow);
   req.authToken = token;
+
+  // Akoon "eegis kaliya" (read_only): wax walba wuu arki karaa, laakiin isbeddel ma samayn karo.
+  if (
+    Array.isArray(req.authUser.permissions) &&
+    req.authUser.permissions.includes('read_only') &&
+    !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+    !/^\/api\/(auth\/logout|realtime\/tickets)\/?$/.test(req.originalUrl.split('?')[0])
+  ) {
+    res.status(403).json({ error: 'Akoonkan waa eegis kaliya (read-only). Isbeddel lama samayn karo.' });
+    return;
+  }
   next();
 }
 
