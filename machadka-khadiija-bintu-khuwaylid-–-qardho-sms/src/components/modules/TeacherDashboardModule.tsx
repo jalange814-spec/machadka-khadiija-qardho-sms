@@ -34,29 +34,31 @@ const isoOf = (d: Date) =>
 /** getDay(): 0 = Axad … 6 = Sabti */
 const SO_DAYS = ['Axad', 'Isniin', 'Talaado', 'Arbaco', 'Khamiis', 'Jimce', 'Sabti'] as const;
 
-/** Xasuusinta masuuliyadda macallinka: subax / galab / habeen, maalin walba mid kale. */
+/** Erayo dhiirigelin ah oo ku habboon macallinka shareecada: subax / galab / habeen, maalin walba mid kale. */
 const RESPONSIBILITY: Record<DayPart, string[]> = {
   subax: [
-    'Casharkaagu waa amaano. Ardayda maanta adiga ayay kaa sugayaan iftiinka cilmiga.',
-    'Macallinka wakhtiga ilaaliya wuxuu ardaydiisa baraa ixtiraamka wakhtiga.',
-    'Arday kasta oo aad maanta dhiirigeliso waa abaal aan go’ayn.',
-    'Ku bilow fasalka salaan iyo dhoola-caddeyn; niyadda wanaagsani waxbarashada ayay furtaa.',
-    'Diyaargarowga casharka waa nusqaanta guusha fasalka.',
+    'Niyadda ku hagaaji: casharka shareecada ee aad maanta dhigayso waa cibaado iyo sadaqo socota.',
+    'Adigu waxaad ku jirtaa shaqadii nebiyada: baridda cilmiga diinta. Subax barakaysan!',
+    'Arday kasta oo aad maanta bartid aayad ama xukun, ajarkiisa ayaad la wadaagi doontaa, insha Allaah.',
+    'Casharka ku bilow Bismillaah iyo duco; Ilaahay ayaa furaya qalbiyada ardayda.',
+    'Macallinka shareecadu waa tusaale. Akhlaaqdaada ayaa ah casharka ugu horreeya ee ardaydu arkaan.',
   ],
   galab: [
-    'Ha illoobin inaad xaadiriska qaadato; xog sax ah waa masuuliyad.',
-    'Ardayga hadda ka danbeeya wuxuu u baahan yahay daqiiqad dheeraad ah oo dulqaad leh.',
-    'Buundooyinka si cadaalad ah oo sax ah u geli; mid kasta waa mustaqbal arday.',
-    'Su’aalaha ardayda soo dhawee. Fasal su’aal badan waa fasal nool.',
-    'Galabtan hal arday oo aad ku amaanto dadaalkiisa ayaa maalintiisa beddeli karta.',
+    'Dulqaad u yeelo ardayga daahay; macallinka sabarka leh Ilaahay ayaa abaal-mariya.',
+    'Xaadiriska iyo buundooyinka si daacad ah u geli; daacadnimadu waa qayb ka mid ah diinta aad dhigayso.',
+    'Cilmiga aad bixiso ma yaraado ee wuu kordhaa. Sii wad dadaalka, Macallin!',
+    'Su’aalaha ardayda naxariis ugu soo dhawee; sidaas ayay cilmiga diinta ku jeclaadaan.',
+    'Hal arday oo aad u horseeddo Qur’aanka iyo akhlaaq wanaagsan waa guul weyn oo waarta.',
   ],
   habeen: [
-    'Dib u eeg casharadii maanta: maxaa si fiican u dhacay, maxaase la hagaajin karaa?',
-    'Qorshee casharka berri; macallin diyaarsani waa fasal degan.',
-    'Mahadsanid dadaalkaaga maanta. Waxa aad beerayso ardayda ayaa ku jira.',
-    'Naso si fiican; macallin nasan ayaa bixiya cashar tayo leh.',
+    'Ilaahay uga mahadnaq inuu kaa dhigay qof cilmiga diinta baraya.',
+    'Ardaydaada ugu duceey habeenkan; ducada macallinku waa hadiyad aan muuqan.',
+    'Casharka berri dib u eeg oo isu diyaari; diyaargarowgu waa amaano.',
+    'Si fiican u naso: jidhkaaguna xaq ayuu kugu leeyahay, berrina cashar kale ayaa ku sugaya.',
   ],
 };
+
+const WEEK_DEFAULT = ['Sabti', 'Axad', 'Isniin', 'Talaado', 'Arbaco', 'Khamiis'] as const;
 
 const toMin = (hhmm: string) => {
   const m = hhmm.trim().match(/^(\d{1,2}):(\d{2})/);
@@ -74,6 +76,8 @@ export const TeacherDashboardModule: React.FC = () => {
     subjects,
     teachers,
     timetable,
+    timetableConfig,
+    activeChildKey,
     navigateToSubmenu,
   } = useApp();
 
@@ -103,13 +107,15 @@ export const TeacherDashboardModule: React.FC = () => {
 
   // Jadwalka macallinka ee maanta
   const dayName = SO_DAYS[now.getDay()];
-  const todaySlots = useMemo(() => {
+  const mySlots = useMemo(() => {
     const tid = me?.id || currentUser?.linkedTeacherId;
     return timetable
-      .filter((t) => t.day === dayName)
       .filter((t) => !tid || t.teacherId === tid || (!!me && t.teacherName === me.fullName))
       .sort((a, b) => a.period - b.period);
-  }, [timetable, dayName, me, currentUser]);
+  }, [timetable, me, currentUser]);
+  const todaySlots = useMemo(() => mySlots.filter((t) => t.day === dayName), [mySlots, dayName]);
+  const weekDays: string[] = timetableConfig?.days?.length ? timetableConfig.days : [...WEEK_DEFAULT];
+  const showWeek = activeChildKey === 'dashboard_my_timetable';
   const classById = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
   const subjectById = useMemo(() => new Map(subjects.map((s) => [s.id, s])), [subjects]);
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -210,92 +216,217 @@ export const TeacherDashboardModule: React.FC = () => {
         </div>
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-        {/* Jadwalka maanta */}
-        <section
-          className="dash-rise dash-card lg:col-span-3 rounded-[20px] bg-white dark:bg-slate-900 border border-[#E3EDEB] dark:border-slate-800 shadow-[0_6px_18px_rgba(0,64,56,0.06)] p-5"
-          style={{ animationDelay: '80ms' }}
-        >
-          <div className="flex items-center justify-between gap-3 mb-4">
+      {showWeek ? (
+        <section className="space-y-4">
+          <div className="dash-rise flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100">Jadwalkaaga Maanta</h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">{dayName}</p>
-            </div>
-            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#E6F6F4] text-[#005A51] dark:bg-teal-950/60 dark:text-teal-300">
-              {todaySlots.length} cashar
-            </span>
-          </div>
-          {todaySlots.length === 0 ? (
-            <div className="rounded-2xl bg-[#F2F7F6] dark:bg-slate-800/60 px-4 py-6 text-center">
-              <BookOpen className="w-7 h-7 mx-auto text-[#7FC4BB]" />
-              <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                {dayName === 'Jimce' ? 'Maanta waa Jimce. Jimce wanaagsan!' : 'Maanta cashar jadwalka kuguma qorna.'}
+              <h2 className="text-xl font-extrabold text-[#0F2A27] dark:text-white">Jadwalkayga Toddobaadka</h2>
+              <p className="text-[12px] text-slate-500 dark:text-slate-400">
+                {mySlots.length} cashar toddobaadkii · maanta waa {dayName}
               </p>
             </div>
-          ) : (
-            <ol className="relative space-y-2.5">
-              {todaySlots.map((s, i) => {
-                const st = slotState(s.timeRange);
-                const isNext = i === firstUpcoming && !todaySlots.some((x) => slotState(x.timeRange) === 'now');
-                const cls = classById.get(s.classId);
-                const sub = subjectById.get(s.subjectId);
-                const tone =
-                  st === 'now'
-                    ? 'border-[#005A51] bg-[#005A51] text-white'
-                    : isNext
-                    ? 'border-[#FCA700] bg-[#FFF8E6] dark:bg-amber-950/30'
-                    : st === 'done'
-                    ? 'border-[#E3EDEB] dark:border-slate-800 bg-[#F7FBFA] dark:bg-slate-800/40 opacity-70'
-                    : 'border-[#E3EDEB] dark:border-slate-800 bg-white dark:bg-slate-900';
-                const muted = st === 'now' ? 'text-[#A7D7D1]' : 'text-slate-500 dark:text-slate-400';
-                return (
-                  <li key={s.id} className={`flex items-center gap-3 rounded-2xl border px-3.5 py-3 transition-colors ${tone}`}>
+            <button
+              type="button"
+              onClick={() => navigateToSubmenu('dashboard', 'overview', undefined, 'dashboard_overview')}
+              className="text-xs font-bold px-3 py-2 rounded-xl bg-[#E6F6F4] text-[#005A51] dark:bg-teal-950/60 dark:text-teal-300 hover:bg-[#d5efeb]"
+            >
+              ← Dashboard
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {weekDays.map((d, di) => {
+              const slots = mySlots.filter((s) => s.day === d);
+              const isToday = d === dayName;
+              return (
+                <div
+                  key={d}
+                  className={`dash-rise dash-card rounded-[20px] border p-4 ${
+                    isToday
+                      ? 'bg-[#005A51] border-[#005A51] text-white shadow-[0_10px_24px_rgba(0,64,56,0.2)]'
+                      : 'bg-white dark:bg-slate-900 border-[#E3EDEB] dark:border-slate-800 shadow-[0_6px_18px_rgba(0,64,56,0.06)]'
+                  }`}
+                  style={{ animationDelay: `${di * 60}ms` }}
+                >
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className={`text-[15px] font-extrabold ${isToday ? 'text-white' : 'text-[#0F2A27] dark:text-slate-100'}`}>
+                      {d}
+                    </h3>
                     <span
-                      className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center shrink-0 text-[10px] font-bold ${
-                        st === 'now' ? 'bg-white/15 text-[#FCA700]' : 'bg-[#E6F6F4] text-[#005A51] dark:bg-teal-950/60 dark:text-teal-300'
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                        isToday ? 'bg-[#FCA700] text-[#00463F]' : 'bg-[#E6F6F4] text-[#005A51] dark:bg-teal-950/60 dark:text-teal-300'
                       }`}
                     >
-                      <span className="text-[15px] leading-none font-extrabold">{s.period}</span>
-                      xiis
+                      {isToday ? 'Maanta · ' : ''}
+                      {slots.length} cashar
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <p className={`text-[14px] font-bold truncate ${st === 'now' ? 'text-white' : 'text-slate-900 dark:text-slate-100'}`} dir="auto">
-                        {sub ? sub.nameArabic || sub.nameSomali : s.subjectId}
-                      </p>
-                      <p className={`text-[11px] font-semibold truncate ${muted}`} dir="auto">
-                        {cls ? `${cls.name} · ${cls.shift || 'Subax'}` : s.classId}
-                        {s.roomNumber ? (
-                          <span className="inline-flex items-center gap-0.5 ml-2">
-                            <MapPin className="w-3 h-3" />
-                            {s.roomNumber}
+                  </div>
+                  {slots.length === 0 ? (
+                    <p className={`text-[12px] ${isToday ? 'text-[#A7D7D1]' : 'text-slate-400'}`}>Cashar ma jiro.</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {slots.map((s) => {
+                        const cls = classById.get(s.classId);
+                        const sub = subjectById.get(s.subjectId);
+                        return (
+                          <li
+                            key={s.id}
+                            className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 ${
+                              isToday ? 'bg-white/10' : 'bg-[#F7FBFA] dark:bg-slate-800/50'
+                            }`}
+                          >
+                            <span
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center text-[13px] font-extrabold shrink-0 ${
+                                isToday ? 'bg-[#FCA700] text-[#00463F]' : 'bg-[#E6F6F4] text-[#005A51] dark:bg-teal-950/60 dark:text-teal-300'
+                              }`}
+                            >
+                              {s.period}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className={`text-[13px] font-bold truncate ${isToday ? 'text-white' : 'text-slate-900 dark:text-slate-100'}`} dir="auto">
+                                {sub ? sub.nameArabic || sub.nameSomali : s.subjectId}
+                              </p>
+                              <p className={`text-[11px] truncate ${isToday ? 'text-[#A7D7D1]' : 'text-slate-500 dark:text-slate-400'}`} dir="auto">
+                                {cls ? `${cls.name} · ${cls.shift || 'Subax'}` : s.classId}
+                                {s.roomNumber ? ` · ${s.roomNumber}` : ''}
+                              </p>
+                            </div>
+                            <span className={`text-[11px] font-bold font-mono-numbers shrink-0 ${isToday ? 'text-[#FFD580]' : 'text-[#005A51] dark:text-teal-300'}`}>
+                              {s.timeRange}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* Jadwalka maanta */}
+          <section
+            className="dash-rise dash-card rounded-[20px] bg-white dark:bg-slate-900 border border-[#E3EDEB] dark:border-slate-800 shadow-[0_6px_18px_rgba(0,64,56,0.06)] p-5"
+            style={{ animationDelay: '80ms' }}
+          >
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100">Jadwalkaaga Maanta</h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{dayName}</p>
+              </div>
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#E6F6F4] text-[#005A51] dark:bg-teal-950/60 dark:text-teal-300">
+                {todaySlots.length} cashar
+              </span>
+            </div>
+            {todaySlots.length === 0 ? (
+              <div className="rounded-2xl bg-[#F2F7F6] dark:bg-slate-800/60 px-4 py-6 text-center">
+                <BookOpen className="w-7 h-7 mx-auto text-[#7FC4BB]" />
+                <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  {dayName === 'Jimce' ? 'Maanta waa Jimce. Jimce wanaagsan!' : 'Maanta cashar jadwalka kuguma qorna.'}
+                </p>
+              </div>
+            ) : (
+              <ol className="relative space-y-2.5">
+                {todaySlots.map((s, i) => {
+                  const st = slotState(s.timeRange);
+                  const isNext = i === firstUpcoming && !todaySlots.some((x) => slotState(x.timeRange) === 'now');
+                  const cls = classById.get(s.classId);
+                  const sub = subjectById.get(s.subjectId);
+                  const tone =
+                    st === 'now'
+                      ? 'border-[#005A51] bg-[#005A51] text-white'
+                      : isNext
+                      ? 'border-[#FCA700] bg-[#FFF8E6] dark:bg-amber-950/30'
+                      : st === 'done'
+                      ? 'border-[#E3EDEB] dark:border-slate-800 bg-[#F7FBFA] dark:bg-slate-800/40 opacity-70'
+                      : 'border-[#E3EDEB] dark:border-slate-800 bg-white dark:bg-slate-900';
+                  const muted = st === 'now' ? 'text-[#A7D7D1]' : 'text-slate-500 dark:text-slate-400';
+                  return (
+                    <li key={s.id} className={`flex items-center gap-3 rounded-2xl border px-3.5 py-3 transition-colors ${tone}`}>
+                      <span
+                        className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center shrink-0 text-[10px] font-bold ${
+                          st === 'now' ? 'bg-white/15 text-[#FCA700]' : 'bg-[#E6F6F4] text-[#005A51] dark:bg-teal-950/60 dark:text-teal-300'
+                        }`}
+                      >
+                        <span className="text-[15px] leading-none font-extrabold">{s.period}</span>
+                        xiis
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className={`text-[14px] font-bold truncate ${st === 'now' ? 'text-white' : 'text-slate-900 dark:text-slate-100'}`} dir="auto">
+                          {sub ? sub.nameArabic || sub.nameSomali : s.subjectId}
+                        </p>
+                        <p className={`text-[11px] font-semibold truncate ${muted}`} dir="auto">
+                          {cls ? `${cls.name} · ${cls.shift || 'Subax'}` : s.classId}
+                          {s.roomNumber ? (
+                            <span className="inline-flex items-center gap-0.5 ml-2">
+                              <MapPin className="w-3 h-3" />
+                              {s.roomNumber}
+                            </span>
+                          ) : null}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className={`text-[12px] font-bold font-mono-numbers ${st === 'now' ? 'text-white' : 'text-[#005A51] dark:text-teal-300'}`}>
+                          {s.timeRange}
+                        </p>
+                        {st === 'now' && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FCA700]">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#FCA700] animate-pulse" />
+                            Hadda socda
                           </span>
-                        ) : null}
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className={`text-[12px] font-bold font-mono-numbers ${st === 'now' ? 'text-white' : 'text-[#005A51] dark:text-teal-300'}`}>
-                        {s.timeRange}
-                      </p>
-                      {st === 'now' && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FCA700]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#FCA700] animate-pulse" />
-                          Hadda socda
-                        </span>
-                      )}
-                      {isNext && <span className="text-[10px] font-bold text-[#B57400]">Kan xiga</span>}
-                      {st === 'done' && <span className="text-[10px] font-semibold text-slate-400">Dhammaaday</span>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
+                        )}
+                        {isNext && <span className="text-[10px] font-bold text-[#B57400]">Kan xiga</span>}
+                        {st === 'done' && <span className="text-[10px] font-semibold text-slate-400">Dhammaaday</span>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </section>
+
+        {/* Two main actions */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <ActionCard
+            onClick={openAttendance}
+            icon={CalendarCheck}
+            title="Qaado Xaadiriska"
+            text={
+              classCount === 0
+                ? 'Fasal arday leh weli ma jiro.'
+                : remaining > 0
+                  ? `${remaining} fasal ayaa maanta sugaya xaadiris.`
+                  : 'Dhammaan fasallada maanta waa la xaadiriyay.'
+            }
+            tone="teal"
+          />
+          <ActionCard
+            onClick={openResults}
+            icon={Award}
+            title="Geli Natiijada"
+            text={
+              subjects.length === 0
+                ? 'Maaddooyin weli lama diiwaangelin.'
+                : openExamCount > 0
+                  ? `${openExamCount} imtixaan oo furan ayaa diyaar u ah dhibcaha.`
+                  : 'Imtixaan furan hadda ma jiro.'
+            }
+            tone="amber"
+            warn={subjects.length === 0}
+          />
         </section>
 
+        {/* Today */}
+        <section className="grid grid-cols-3 gap-3">
+          <Metric icon={CheckCircle2} label="La xaadiriyay" value={<CountUp value={pct} format={(n) => `${Math.round(n)}%`} />} tone="from-[#005A51] to-[#00897B]" />
+          <Metric icon={UserCheck} label="Joogay" value={<CountUp value={present} />} tone="from-[#0E9F6E] to-[#057A55]" />
+          <Metric icon={UserX} label="Maqan" value={<CountUp value={absent} />} tone="from-[#F59E0B] to-[#E5484D]" />
+        </section>
         {/* Masuuliyadaha maanta */}
         <section
-          className="dash-rise dash-card lg:col-span-2 rounded-[20px] bg-white dark:bg-slate-900 border border-[#E3EDEB] dark:border-slate-800 shadow-[0_6px_18px_rgba(0,64,56,0.06)] p-5"
-          style={{ animationDelay: '140ms' }}
+          className="dash-rise dash-card rounded-[20px] bg-white dark:bg-slate-900 border border-[#E3EDEB] dark:border-slate-800 shadow-[0_6px_18px_rgba(0,64,56,0.06)] p-5"
+          style={{ animationDelay: '200ms' }}
         >
           <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100 mb-4">Masuuliyadahaaga Maanta</h3>
           <ul className="space-y-2.5">
@@ -338,45 +469,9 @@ export const TeacherDashboardModule: React.FC = () => {
             </div>
           </div>
         </section>
-      </div>
 
-      {/* Two main actions */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <ActionCard
-          onClick={openAttendance}
-          icon={CalendarCheck}
-          title="Qaado Xaadiriska"
-          text={
-            classCount === 0
-              ? 'Fasal arday leh weli ma jiro.'
-              : remaining > 0
-                ? `${remaining} fasal ayaa maanta sugaya xaadiris.`
-                : 'Dhammaan fasallada maanta waa la xaadiriyay.'
-          }
-          tone="teal"
-        />
-        <ActionCard
-          onClick={openResults}
-          icon={Award}
-          title="Geli Natiijada"
-          text={
-            subjects.length === 0
-              ? 'Maaddooyin weli lama diiwaangelin.'
-              : openExamCount > 0
-                ? `${openExamCount} imtixaan oo furan ayaa diyaar u ah dhibcaha.`
-                : 'Imtixaan furan hadda ma jiro.'
-          }
-          tone="amber"
-          warn={subjects.length === 0}
-        />
-      </section>
-
-      {/* Today */}
-      <section className="grid grid-cols-3 gap-3">
-        <Metric icon={CheckCircle2} label="La xaadiriyay" value={<CountUp value={pct} format={(n) => `${Math.round(n)}%`} />} tone="from-[#005A51] to-[#00897B]" />
-        <Metric icon={UserCheck} label="Joogay" value={<CountUp value={present} />} tone="from-[#0E9F6E] to-[#057A55]" />
-        <Metric icon={UserX} label="Maqan" value={<CountUp value={absent} />} tone="from-[#F59E0B] to-[#E5484D]" />
-      </section>
+        </>
+      )}
     </div>
   );
 };

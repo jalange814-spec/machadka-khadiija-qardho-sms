@@ -90,6 +90,14 @@ export const NAVIGATION_GROUPS: NavParentGroup[] = [
         icon: TrendingUp,
         isVisible: (r) => canAccessModule(r, 'dashboard') && r !== 'Teacher',
       },
+      {
+        key: 'dashboard_my_timetable',
+        label: 'Jadwalkayga (Toddobaadka)',
+        module: 'dashboard',
+        tab: 'my_timetable',
+        icon: Calendar,
+        isVisible: (r) => r === 'Teacher',
+      },
     ],
   },
   {
