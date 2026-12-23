@@ -29,6 +29,7 @@ import {
   Zap,
   Presentation,
   Phone,
+  Megaphone,
 } from 'lucide-react';
 
 const MONTHS_SO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -50,6 +51,124 @@ const money = (n: number) =>
 
 type DonutItem = { label: string; value: number; color: string };
 
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** Waxay soo celisaa true kadib render-ka koowaad, si animation-ku (tiirarka, donut) uga bilaabmo 0. */
+const useMounted = () => {
+  const [m, setM] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setM(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return m;
+};
+
+/** Tirada 0 ka bilaabata oo kor u kacda (count-up). */
+const CountUp: React.FC<{ value: number; format?: (n: number) => string; duration?: number }> = ({
+  value,
+  format = (n) => String(Math.round(n)),
+  duration = 900,
+}) => {
+  const [v, setV] = useState(() => (prefersReducedMotion() ? value : 0));
+  const from = useRef(prefersReducedMotion() ? value : 0);
+  useEffect(() => {
+    if (prefersReducedMotion()) {
+      setV(value);
+      from.current = value;
+      return;
+    }
+    const start = performance.now();
+    const a = from.current;
+    let raf = 0;
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / duration);
+      const e = 1 - Math.pow(1 - k, 3);
+      setV(a + (value - a) * e);
+      if (k < 1) raf = requestAnimationFrame(tick);
+      else from.current = value;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      from.current = value;
+    };
+  }, [value, duration]);
+  return <>{format(v)}</>;
+};
+
+const Donut: React.FC<{ items: DonutItem[]; centerValue: string; centerLabel: string }> = ({
+  items,
+  centerValue,
+  centerLabel,
+}) => {
+  const mounted = useMounted();
+  const total = items.reduce((s, i) => s + i.value, 0);
+  const R = 52;
+  const C = 2 * Math.PI * R;
+  const multi = items.filter((x) => x.value > 0).length > 1;
+  let offset = 0;
+  return (
+    <div className="relative w-32 h-32 sm:w-36 sm:h-36 shrink-0">
+      <svg viewBox="0 0 128 128" className="w-full h-full -rotate-90">
+        <circle cx="64" cy="64" r={R} fill="none" strokeWidth="14" className="stroke-slate-100 dark:stroke-slate-800" />
+        {total > 0 &&
+          items.map((it) => {
+            if (it.value <= 0) return null;
+            const len = (it.value / total) * C;
+            const shown = mounted ? Math.max(0, len - (multi ? 2 : 0)) : 0;
+            const el = (
+              <circle
+                key={it.label}
+                cx="64"
+                cy="64"
+                r={R}
+                fill="none"
+                stroke={it.color}
+                strokeWidth="14"
+                strokeDasharray={`${shown} ${C - shown}`}
+                strokeDashoffset={-offset}
+                style={{ transition: 'stroke-dasharray 900ms cubic-bezier(.22,1,.36,1)' }}
+              />
+            );
+            offset += len;
+            return el;
+          })}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-2xl font-extrabold font-mono-numbers text-slate-900 dark:text-white">
+          {total > 0 ? centerValue : '—'}
+        </span>
+        <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          {centerLabel}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+const Legend: React.FC<{ items: DonutItem[] }> = ({ items }) => {
+  const total = items.reduce((s, i) => s + i.value, 0);
+  return (
+    <ul className="space-y-2 min-w-0 flex-1">
+      {items.map((it) => (
+        <li key={it.label} className="flex items-center justify-between gap-3 text-xs">
+          <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: it.color }} />
+            <span className="truncate">{it.label}</span>
+          </span>
+          <span className="font-mono-numbers font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+            {it.value}
+            <span className="ml-1 text-[10px] font-normal text-slate-400">
+              {total > 0 ? `${Math.round((it.value / total) * 100)}%` : ''}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+};
+
 const DonutCard: React.FC<{
   title: string;
   subtitle: string;
@@ -57,79 +176,33 @@ const DonutCard: React.FC<{
   centerLabel: string;
   items: DonutItem[];
   footer?: { label: string; value: string | number };
-}> = ({ title, subtitle, centerValue, centerLabel, items, footer }) => {
-  const total = items.reduce((s, i) => s + i.value, 0);
-  const R = 52;
-  const C = 2 * Math.PI * R;
-  let offset = 0;
-  return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs p-5 flex flex-col">
-      <h3 className="text-[13px] font-bold uppercase tracking-wide text-slate-900 dark:text-slate-100">{title}</h3>
-      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>
-
-      <div className="flex items-center justify-center py-5">
-        <div className="relative w-36 h-36">
-          <svg viewBox="0 0 128 128" className="w-full h-full -rotate-90">
-            <circle cx="64" cy="64" r={R} fill="none" strokeWidth="14" className="stroke-slate-100 dark:stroke-slate-800" />
-            {total > 0 &&
-              items.map((it) => {
-                if (it.value <= 0) return null;
-                const len = (it.value / total) * C;
-                const el = (
-                  <circle
-                    key={it.label}
-                    cx="64"
-                    cy="64"
-                    r={R}
-                    fill="none"
-                    stroke={it.color}
-                    strokeWidth="14"
-                    strokeDasharray={`${len} ${C - len}`}
-                    strokeDashoffset={-offset}
-                    strokeLinecap={len < C ? 'butt' : 'round'}
-                    className="transition-all duration-700"
-                  />
-                );
-                offset += len;
-                return el;
-              })}
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-2xl font-extrabold font-mono-numbers text-slate-900 dark:text-white">
-              {total > 0 ? centerValue : '—'}
-            </span>
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-              {centerLabel}
-            </span>
-          </div>
-        </div>
+  className?: string;
+  style?: React.CSSProperties;
+  action?: React.ReactNode;
+}> = ({ title, subtitle, centerValue, centerLabel, items, footer, className = '', style, action }) => (
+  <div
+    style={style}
+    className={`dash-card bg-white dark:bg-slate-900 rounded-[20px] border border-[#E3EDEB] dark:border-slate-800 shadow-[0_6px_18px_rgba(0,64,56,0.06)] p-5 flex flex-col ${className}`}
+  >
+    <div className="flex items-start justify-between gap-2">
+      <div>
+        <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100">{title}</h3>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>
       </div>
-
-      <ul className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
-        {items.map((it) => (
-          <li key={it.label} className="flex items-center justify-between text-xs">
-            <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: it.color }} />
-              {it.label}
-            </span>
-            <span className="font-mono-numbers font-bold text-slate-900 dark:text-slate-100">
-              {it.value}
-              <span className="ml-1.5 text-[10px] font-normal text-slate-400">
-                {total > 0 ? `${Math.round((it.value / total) * 100)}%` : ''}
-              </span>
-            </span>
-          </li>
-        ))}
-        {footer && (
-          <li className="flex items-center justify-between text-xs pt-1.5 mt-1 border-t border-dashed border-slate-200 dark:border-slate-700">
-            <span className="text-slate-500 dark:text-slate-400">{footer.label}</span>
-            <span className="font-mono-numbers font-bold text-slate-900 dark:text-white">{footer.value}</span>
-          </li>
-        )}
-      </ul>
+      {action}
     </div>
-  );
-};
+    <div className="flex items-center gap-5 pt-4 my-auto">
+      <Donut items={items} centerValue={centerValue} centerLabel={centerLabel} />
+      <Legend items={items} />
+    </div>
+    {footer && (
+      <div className="flex items-center justify-between text-xs pt-3 mt-4 border-t border-dashed border-slate-200 dark:border-slate-700">
+        <span className="text-slate-500 dark:text-slate-400">{footer.label}</span>
+        <span className="font-mono-numbers font-bold text-slate-900 dark:text-white">{footer.value}</span>
+      </div>
+    )}
+  </div>
+);
 
 export const DashboardModule: React.FC = () => {
   const {
@@ -455,95 +528,168 @@ export const DashboardModule: React.FC = () => {
       onClick: () => setActiveModule('finance'),
     });
 
-  const card = 'bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs';
-  const pctColor = (p: number) =>
-    p >= 75 ? 'text-emerald-600 dark:text-emerald-400' : p >= 40 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
+  const card =
+    'dash-card bg-white dark:bg-slate-900 rounded-[20px] border border-[#E3EDEB] dark:border-slate-800 shadow-[0_6px_18px_rgba(0,64,56,0.06)]';
+  const rise = (i: number): React.CSSProperties => ({ animationDelay: `${i * 60}ms` });
+  const mounted = useMounted();
+
+  const hour = now.getHours();
+  const greeting = hour < 12 ? 'Subax wanaagsan,' : hour < 17 ? 'Galab wanaagsan,' : 'Habeen wanaagsan,';
+  const displayName = currentUser?.fullName || settings.institutionName;
+  const attPctToday = pct(presentToday.size, activeStudents.length);
+
+  const TINT: Record<string, string> = {
+    'bg-emerald-500': 'bg-[#E6F6F4] text-[#005A51] dark:bg-teal-950/60 dark:text-teal-300',
+    'bg-violet-500': 'bg-[#EFEAFF] text-[#6D4AE0] dark:bg-violet-950/60 dark:text-violet-300',
+    'bg-amber-400': 'bg-[#FFF4DC] text-[#B57400] dark:bg-amber-950/50 dark:text-amber-300',
+    'bg-rose-500': 'bg-[#FFECEC] text-[#D92D20] dark:bg-rose-950/50 dark:text-rose-300',
+    'bg-sky-500': 'bg-[#E8F1FF] text-[#2563EB] dark:bg-sky-950/50 dark:text-sky-300',
+  };
+  const renderValue = (v: string) => {
+    if (v.startsWith('$')) {
+      const n = Number(v.replace(/[$,]/g, ''));
+      if (Number.isFinite(n)) return <CountUp value={n} format={(x) => money(Math.round(x))} />;
+    }
+    if (v.endsWith('%')) {
+      const n = Number(v.slice(0, -1));
+      if (Number.isFinite(n)) return <CountUp value={n} format={(x) => `${Math.round(x)}%`} />;
+    }
+    const n = Number(v);
+    return Number.isFinite(n) ? <CountUp value={n} /> : <>{v}</>;
+  };
+
+  const quick = [
+    { mod: 'students', label: 'Ardayda', icon: <Users className="w-5 h-5" />, tint: TINT['bg-emerald-500'] },
+    { mod: 'exams', label: 'Natiijada', icon: <FilePen className="w-5 h-5" />, tint: TINT['bg-amber-400'] },
+    { mod: 'attendance', label: 'Xaadirinta', icon: <CalendarCheck className="w-5 h-5" />, tint: TINT['bg-violet-500'] },
+    { mod: 'fees', label: 'Lacagaha', icon: <Wallet className="w-5 h-5" />, tint: TINT['bg-rose-500'] },
+    { mod: 'timetable', label: 'Jadwalka', icon: <Clock className="w-5 h-5" />, tint: TINT['bg-sky-500'] },
+    {
+      mod: 'reports',
+      label: 'Warbixinno',
+      icon: <BarChart3 className="w-5 h-5" />,
+      tint: 'bg-[#E3F8EE] text-[#0E7A52] dark:bg-emerald-950/50 dark:text-emerald-300',
+    },
+  ].filter((q) => canAccessModule(currentRole, q.mod as any));
+
+  const heroActions = actions.slice(0, 3);
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">Dashboard</h1>
-          <p className="text-sm text-[#005A51] dark:text-teal-300">
-            Ku soo dhawoow, {currentUser?.fullName || settings.institutionName}
-          </p>
-        </div>
-        <div className="flex items-center gap-4 text-xs font-semibold text-slate-600 dark:text-slate-300">
-          <span className="inline-flex items-center gap-1.5">
-            <CalendarDays className="w-4 h-4 text-[#005A51] dark:text-teal-400" />
-            {dateLabel}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Clock className="w-4 h-4 text-[#005A51] dark:text-teal-400" />
-            {timeLabel}
-          </span>
-        </div>
-      </div>
+      {/* HERO */}
+      <section
+        className="dash-rise relative overflow-hidden rounded-[24px] bg-[#005A51] text-white px-6 py-6 sm:px-8 sm:py-7"
+        style={rise(0)}
+      >
+        <div className="pointer-events-none absolute -right-16 -top-24 w-72 h-72 rounded-full bg-white/[0.06]" />
+        <div className="pointer-events-none absolute right-40 -bottom-28 w-56 h-56 rounded-full bg-[#FCA700]/10" />
+        <div className="relative flex items-center gap-6">
+          <div className="flex-1 min-w-0 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-3 text-[12px] font-semibold text-[#A7D7D1]">
+              <span className="inline-flex items-center gap-1.5">
+                <CalendarDays className="w-4 h-4" />
+                {dateLabel}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="w-4 h-4" />
+                {timeLabel}
+              </span>
+            </div>
+            <p className="text-[15px] font-medium text-[#A7D7D1]">{greeting}</p>
+            <h1 className="text-2xl sm:text-[32px] leading-tight font-extrabold tracking-tight">
+              {displayName}
+              <span className="text-[#FCA700]">!</span>
+            </h1>
+            <p className="text-[13px] sm:text-sm text-[#D3ECE8]">
+              {activeStudents.length} arday ayaa firfircoon
+              {attendanceTakenToday ? ` · xaadirinta maanta ${attPctToday}%` : ' · xaadirinta maanta weli lama qaadin'}
+              {latestNotices.length > 0 ? ` · ${latestNotices.length} ogeysiis` : ''}
+            </p>
+            {heroActions.length > 0 && (
+              <div className="flex flex-wrap gap-2.5 pt-2">
+                {heroActions.map((a, i) => (
+                  <button
+                    key={a.key}
+                    type="button"
+                    onClick={a.onClick}
+                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-[13px] font-bold transition-all active:scale-[0.97] ${
+                      i === 0
+                        ? 'bg-[#FCA700] text-[#00463F] hover:bg-[#FFB524] shadow-sm'
+                        : 'bg-white/10 text-white border border-white/25 hover:bg-white/20'
+                    }`}
+                  >
+                    {a.icon}
+                    {a.title}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
-      {/* Quick actions */}
-      {actions.length > 0 && (
-        <div className={`${card} p-5`}>
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 mb-4">
-            <Zap className="w-4 h-4 text-amber-500" />
-            Hawlgalada Degdegga ah
-          </h3>
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
-            {actions.map((a) => (
-              <button
-                key={a.key}
-                type="button"
-                onClick={a.onClick}
-                className={`rounded-xl bg-gradient-to-br ${a.cls} text-white p-4 flex flex-col items-center justify-center text-center gap-1.5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all`}
-              >
-                {a.icon}
-                <span className="text-sm font-bold leading-tight">{a.title}</span>
-                <span className="text-[11px] text-white/85">{a.sub}</span>
-              </button>
-            ))}
+          {/* Sawir: buugaag + koofiyad qalin-jabin */}
+          <div className="hidden lg:block relative w-[260px] h-[170px] shrink-0 dash-float" aria-hidden="true">
+            <div className="absolute left-10 top-2 w-44 h-44 rounded-full bg-white/[0.07]" />
+            <div className="absolute left-[30px] bottom-4 w-[180px] h-7 rounded-md bg-[#FCA700]">
+              <span className="absolute left-3 top-0 bottom-0 w-2 bg-black/10" />
+            </div>
+            <div className="absolute left-[44px] bottom-11 w-[156px] h-7 rounded-md bg-[#00897B]">
+              <span className="absolute left-3 top-0 bottom-0 w-2 bg-black/10" />
+            </div>
+            <div className="absolute left-[38px] bottom-[72px] w-[166px] h-7 rounded-md bg-[#E6F6F4]">
+              <span className="absolute left-3 top-0 bottom-0 w-2 bg-black/10" />
+            </div>
+            <GraduationCap className="absolute left-[86px] top-0 w-16 h-16 text-[#FCA700]" strokeWidth={1.8} />
+            {settings.academicYear && (
+              <span className="absolute right-0 top-3 rounded-full bg-[#FCA700] px-3 py-1 text-[11px] font-bold text-[#00463F]">
+                {settings.academicYear}
+              </span>
+            )}
           </div>
         </div>
-      )}
-
-      {/* Liiska sharafta */}
-      <HonorRoll temporary />
+      </section>
 
       {/* KPI cards */}
-      <div className={`grid grid-cols-1 sm:grid-cols-2 ${kpis.length >= 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4'} gap-4`}>
-        {kpis.map((k) => (
+      <div className={`grid grid-cols-2 ${kpis.length >= 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4'} gap-3 sm:gap-4`}>
+        {kpis.map((k, i) => (
           <button
             key={k.key}
             type="button"
             onClick={k.onClick}
-            className={`text-left rounded-2xl border p-4 flex items-center gap-4 transition-all hover:-translate-y-0.5 hover:shadow-md ${k.ring}`}
+            style={rise(i + 1)}
+            className={`${card} dash-rise text-left p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 active:scale-[0.98]`}
           >
-            <span className={`w-14 h-14 rounded-xl ${k.tile} text-white flex items-center justify-center shadow-md shrink-0`}>
+            <span
+              className={`w-11 h-11 sm:w-12 sm:h-12 rounded-[14px] flex items-center justify-center shrink-0 ${
+                TINT[k.tile] || TINT['bg-emerald-500']
+              }`}
+            >
               {k.icon}
             </span>
             <span className="min-w-0">
-              <span className="block text-2xl font-extrabold font-mono-numbers text-slate-900 dark:text-white leading-tight">
-                {k.value}
+              <span className="block text-[12px] font-semibold text-slate-500 dark:text-slate-400 truncate">{k.label}</span>
+              <span className="block text-[22px] sm:text-2xl font-extrabold font-mono-numbers text-[#0F2A27] dark:text-white leading-tight">
+                {renderValue(k.value)}
               </span>
-              <span className="block text-sm font-bold text-slate-800 dark:text-slate-100">{k.label}</span>
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">{k.sub}</span>
+              <span className="block text-[11px] font-semibold text-[#00897B] dark:text-teal-300 truncate">{k.sub}</span>
             </span>
           </button>
         ))}
       </div>
 
+      {/* Liiska sharafta */}
+      <HonorRoll temporary />
+
       {/* Charts row */}
-      <div ref={analyticsRef} className="grid grid-cols-1 xl:grid-cols-5 gap-4">
-        {canMoney && (
-          <div className={`${card} p-5 xl:col-span-3`}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <BarChart3 className="w-4 h-4 text-emerald-500" />
-                Ururinta Lacagaha <span className="font-normal text-slate-500">(bil walba)</span>
-              </h3>
+      <div ref={analyticsRef} className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        {canMoney ? (
+          <div className={`${card} dash-rise p-5 xl:col-span-2`} style={rise(6)}>
+            <div className="flex items-center justify-between mb-1">
+              <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100">Ururinta Lacagaha Bil walba</h3>
               <select
                 value={chartYear}
                 onChange={(e) => setChartYear(Number(e.target.value))}
-                className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100"
+                aria-label="Sanadka garaafka"
+                className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-[#F2F7F6] dark:bg-slate-800 border border-[#E3EDEB] dark:border-slate-700 text-[#005A51] dark:text-teal-300"
               >
                 {years.map((y) => (
                   <option key={y} value={y}>
@@ -552,233 +698,267 @@ export const DashboardModule: React.FC = () => {
                 ))}
               </select>
             </div>
-            <div className="h-56 flex items-end gap-2 sm:gap-3 border-b border-l border-slate-200 dark:border-slate-700 pl-2 pb-1">
-              {monthly.map((v, i) => (
-                <div key={i} className="flex-1 h-full flex flex-col justify-end items-center group">
-                  <span className="text-[10px] font-mono-numbers text-slate-500 dark:text-slate-400 mb-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                    {money(v)}
-                  </span>
-                  <div
-                    className="w-full rounded-t-md bg-gradient-to-t from-emerald-700 to-emerald-400 transition-all"
-                    style={{ height: `${Math.max(v > 0 ? 3 : 0, (v / monthlyMax) * 100)}%` }}
-                    title={`${MONTHS_SO[i]}: ${money(v)}`}
-                  />
-                </div>
-              ))}
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-4">
+              Wadarta {chartYear}: <strong className="font-mono-numbers">{money(monthly.reduce((a, b) => a + b, 0))}</strong>
+            </p>
+            <div className="h-56 flex items-end gap-1.5 sm:gap-3">
+              {monthly.map((v, i) => {
+                const isNow = chartYear === now.getFullYear() && i === now.getMonth();
+                return (
+                  <div key={i} className="flex-1 h-full flex flex-col justify-end items-center group">
+                    <span className="text-[10px] font-mono-numbers text-slate-500 dark:text-slate-400 mb-1 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+                      {money(v)}
+                    </span>
+                    <div
+                      className={`w-full max-w-[34px] rounded-t-lg ${
+                        isNow ? 'bg-[#005A51] dark:bg-teal-400' : 'bg-[#7FC4BB] dark:bg-teal-700'
+                      } group-hover:bg-[#FCA700]`}
+                      style={{
+                        height: mounted ? `${Math.max(v > 0 ? 3 : 0, (v / monthlyMax) * 100)}%` : '0%',
+                        transition: `height 700ms cubic-bezier(.22,1,.36,1) ${i * 45}ms, background-color 200ms`,
+                      }}
+                      title={`${MONTHS_SO[i]}: ${money(v)}`}
+                    />
+                  </div>
+                );
+              })}
             </div>
-            <div className="flex gap-2 sm:gap-3 pl-2 mt-1.5">
-              {MONTHS_SO.map((m) => (
-                <span key={m} className="flex-1 text-center text-[10px] text-slate-500 dark:text-slate-400">
+            <div className="flex gap-1.5 sm:gap-3 mt-2">
+              {MONTHS_SO.map((m, i) => (
+                <span
+                  key={m}
+                  className={`flex-1 text-center text-[10px] font-semibold ${
+                    chartYear === now.getFullYear() && i === now.getMonth()
+                      ? 'text-[#005A51] dark:text-teal-300'
+                      : 'text-slate-400'
+                  }`}
+                >
                   {m}
                 </span>
               ))}
             </div>
           </div>
+        ) : (
+          <div className={`${card} dash-rise p-5 xl:col-span-2`} style={rise(6)}>
+            <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100 mb-4">Ardayda Fasalka</h3>
+            <ClassBars rows={byClass} max={byClassMax} mounted={mounted} />
+          </div>
         )}
 
-        <div className={`${card} p-5 ${canMoney ? 'xl:col-span-2' : 'xl:col-span-5'}`}>
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 mb-4">
-            <GraduationCap className="w-4 h-4 text-sky-500" />
-            Ardayda Fasalka
-          </h3>
-          {byClass.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">Weli arday lama diiwaangelin.</p>
-          ) : (
-            <div className="space-y-2.5" dir="rtl">
-              {byClass.map((r, i) => (
-                <div key={r.cls.id} className="flex items-center gap-3 text-xs">
-                  <span className="w-44 shrink-0 flex items-center gap-1.5 min-w-0">
-                    <span className="truncate text-[13px] text-slate-800 dark:text-slate-100 font-bold">{r.cls.name}</span>
-                    <span
-                      className={`shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                        r.shift === 'Habeen'
-                          ? 'bg-slate-800 text-slate-100 dark:bg-slate-700 dark:text-slate-100'
-                          : r.shift === 'Galab'
-                          ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                      }`}
-                    >
-                      {r.shift === 'Habeen' ? 'ليلي' : r.shift === 'Galab' ? 'مسائي' : 'صباحي'}
-                    </span>
-                  </span>
-                  <div className="flex-1 h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${BAR_COLORS[i % BAR_COLORS.length]}`}
-                      style={{ width: `${(r.total / byClassMax) * 100}%` }}
-                    />
-                  </div>
-                  <span className="w-7 text-left font-mono-numbers font-bold text-slate-800 dark:text-slate-100">
-                    {r.total}
-                  </span>
-                </div>
-              ))}
+        <DonutCard
+          className="dash-rise"
+          style={rise(7)}
+          title="Xaadirinta Maanta"
+          subtitle={attendanceTakenToday ? 'Joogta, daahay, maqan iyo fasax' : 'Xaadirinta maanta weli lama qaadin'}
+          centerValue={`${pct(attToday.present + attToday.late, attToday.total)}%`}
+          centerLabel="Joogta"
+          items={[
+            { label: 'Joogta', value: attToday.present, color: '#0E9F6E' },
+            { label: 'Daahay', value: attToday.late, color: '#FCA700' },
+            { label: 'Maqan', value: attToday.absent, color: '#E5484D' },
+            { label: 'Fasax', value: attToday.excused, color: '#3B82F6' },
+          ]}
+          action={
+            canAccessModule(currentRole, 'attendance') ? (
+              <button
+                type="button"
+                onClick={() => setActiveModule('attendance')}
+                className="text-xs font-semibold text-[#00897B] dark:text-teal-300 hover:underline shrink-0"
+              >
+                Faahfaahin
+              </button>
+            ) : undefined
+          }
+        />
+      </div>
+
+      {/* Recent payments + notices */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        {canMoney && (
+          <div className={`${card} dash-rise overflow-hidden xl:col-span-2`} style={rise(8)}>
+            <div className="px-5 pt-5 pb-3 flex items-center justify-between">
+              <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100">Lacag-bixintii u Dambeysay</h3>
+              <button
+                type="button"
+                onClick={() => canFees && setActiveModule('fees')}
+                className="text-xs font-semibold text-[#00897B] dark:text-teal-300 hover:underline"
+              >
+                Dhammaan →
+              </button>
             </div>
+            {recentPayments.length === 0 ? (
+              <p className="px-5 pb-6 text-xs text-slate-500 dark:text-slate-400">Weli lacag lama diiwaangelin.</p>
+            ) : (
+              <div className="px-3 pb-3 overflow-x-auto">
+                <table className="w-full text-xs min-w-[520px]">
+                  <thead>
+                    <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400 bg-[#F2F7F6] dark:bg-slate-800/60">
+                      <th className="px-3 py-2.5 font-bold rounded-l-lg">Ardayga</th>
+                      <th className="px-3 py-2.5 font-bold">Fasal</th>
+                      <th className="px-3 py-2.5 font-bold text-right">Lacag</th>
+                      <th className="px-3 py-2.5 font-bold">Habka</th>
+                      <th className="px-3 py-2.5 font-bold rounded-r-lg">Taariikh</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentPayments.map((p) => {
+                      const st = studentById.get(p.studentId);
+                      const cl = st ? classById.get(st.classId) : undefined;
+                      return (
+                        <tr key={p.id} className="hover:bg-[#F7FBFA] dark:hover:bg-slate-800/40 transition-colors">
+                          <td className="px-3 py-3 font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[170px]">
+                            {st?.fullName || p.studentId}
+                          </td>
+                          <td className="px-3 py-3 text-slate-600 dark:text-slate-300" dir="auto">
+                            {cl ? `${cl.name} · ${cl.shift || 'Subax'}` : '—'}
+                          </td>
+                          <td className="px-3 py-3 text-right font-mono-numbers font-bold text-[#005A51] dark:text-teal-300">
+                            {money(p.amount)}
+                          </td>
+                          <td className="px-3 py-3">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#E3F8EE] dark:bg-emerald-950/50 px-2.5 py-1 text-[11px] font-bold text-[#0E7A52] dark:text-emerald-300">
+                              <CheckCircle2 className="w-3 h-3" />
+                              {p.paymentMethod}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3 font-mono-numbers text-slate-500 dark:text-slate-400">{p.paymentDate}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className={`${card} dash-rise p-5 ${canMoney ? '' : 'xl:col-span-3'}`} style={rise(9)}>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100">Ogeysiisyada</h3>
+            <button
+              type="button"
+              onClick={() => setActiveModule('messaging')}
+              className="text-xs font-semibold text-[#00897B] dark:text-teal-300 hover:underline"
+            >
+              Dhammaan →
+            </button>
+          </div>
+          {latestNotices.length === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">Ogeysiis ma jiro.</p>
+          ) : (
+            <ul className="space-y-3.5">
+              {latestNotices.map((n) => {
+                const tone =
+                  n.priority === 'Urgent'
+                    ? 'text-[#D92D20] bg-[#FFECEC] dark:bg-rose-950/50'
+                    : n.priority === 'High'
+                    ? 'text-[#B57400] bg-[#FFF4DC] dark:bg-amber-950/50'
+                    : 'text-[#005A51] bg-[#E6F6F4] dark:bg-teal-950/50 dark:text-teal-300';
+                return (
+                  <li key={n.id} className="flex items-start gap-3">
+                    <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${tone}`}>
+                      <Megaphone className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate">{n.title}</p>
+                      <p className="text-[11px] font-semibold font-mono-numbers text-slate-500 dark:text-slate-400">
+                        {n.date}
+                        <span className={`ml-2 rounded px-1.5 py-0.5 text-[10px] ${tone}`}>
+                          {n.priority === 'Urgent' ? 'Degdeg' : n.priority === 'High' ? 'Muhiim' : 'Caadi'}
+                        </span>
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
       </div>
 
+      {/* Ardayda fasalka + Quick access */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        {canMoney && (
+          <div className={`${card} dash-rise p-5 xl:col-span-2`} style={rise(10)}>
+            <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100 mb-4">Ardayda Fasalka</h3>
+            <ClassBars rows={byClass} max={byClassMax} mounted={mounted} />
+          </div>
+        )}
+        {quick.length > 0 && (
+          <div className={`${card} dash-rise p-5 ${canMoney ? '' : 'xl:col-span-3'}`} style={rise(11)}>
+            <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100 mb-4">Quick Access</h3>
+            <div className="grid grid-cols-3 gap-3">
+              {quick.map((q) => (
+                <button
+                  key={q.mod}
+                  type="button"
+                  onClick={() => setActiveModule(q.mod as any)}
+                  className="group flex flex-col items-center gap-2 rounded-2xl p-2.5 hover:bg-[#F2F7F6] dark:hover:bg-slate-800/60 transition-colors active:scale-[0.96]"
+                >
+                  <span
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-transform group-hover:-translate-y-0.5 ${q.tint}`}
+                  >
+                    {q.icon}
+                  </span>
+                  <span className="text-[12px] font-semibold text-slate-700 dark:text-slate-200">{q.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Statistics donuts */}
-      <div className={`grid grid-cols-1 md:grid-cols-2 ${canMoney ? 'xl:grid-cols-4' : 'xl:grid-cols-3'} gap-4`}>
+      <div className={`grid grid-cols-1 md:grid-cols-2 ${canMoney ? 'xl:grid-cols-3' : 'xl:grid-cols-2'} gap-4`}>
         <DonutCard
+          className="dash-rise"
+          style={rise(12)}
           title="Jinsiga Ardayda"
           subtitle={`${femaleCount} gabdho · ${activeStudents.length - femaleCount} wiil`}
-          centerValue={`${pct(femaleCount, activeStudents.length)}%`}
-          centerLabel="Gabdho"
+          centerValue={String(activeStudents.length)}
+          centerLabel="Wadarta"
           items={[
-            { label: 'Gabdho', value: femaleCount, color: '#EC4899' },
-            { label: 'Wiilal', value: activeStudents.length - femaleCount, color: '#3B82F6' },
+            { label: 'Gabdho', value: femaleCount, color: '#005A51' },
+            { label: 'Wiilal', value: activeStudents.length - femaleCount, color: '#FCA700' },
           ]}
-          footer={{ label: 'Wadarta', value: activeStudents.length }}
         />
         <DonutCard
+          className="dash-rise"
+          style={rise(13)}
           title="Xaaladda Ardayda"
           subtitle="Inta dhigta iyo inta joogsatay"
           centerValue={String(statusCounts.active)}
           centerLabel="Firfircoon"
           items={[
-            { label: 'Firfircoon', value: statusCounts.active, color: '#10B981' },
-            { label: 'La hakiyay', value: statusCounts.suspended, color: '#F59E0B' },
-            { label: 'Ka baxay', value: statusCounts.left, color: '#EF4444' },
-            { label: 'La wareejiyay', value: statusCounts.transferred, color: '#8B5CF6' },
-          ]}
-        />
-        <DonutCard
-          title="Xaadirinta Maanta"
-          subtitle={attendanceTakenToday ? 'Joogta, maqan iyo fasax' : 'Xaadirinta maanta weli lama qaadin'}
-          centerValue={`${pct(attToday.present + attToday.late, attToday.total)}%`}
-          centerLabel="Joogta"
-          items={[
-            { label: 'Joogta', value: attToday.present, color: '#10B981' },
-            { label: 'Daahay', value: attToday.late, color: '#F59E0B' },
-            { label: 'Maqan', value: attToday.absent, color: '#EF4444' },
-            { label: 'Fasax', value: attToday.excused, color: '#0EA5E9' },
+            { label: 'Firfircoon', value: statusCounts.active, color: '#0E9F6E' },
+            { label: 'La hakiyay', value: statusCounts.suspended, color: '#FCA700' },
+            { label: 'Ka baxay', value: statusCounts.left, color: '#E5484D' },
+            { label: 'La wareejiyay', value: statusCounts.transferred, color: '#6D4AE0' },
           ]}
         />
         {canMoney && (
           <DonutCard
+            className="dash-rise"
+            style={rise(14)}
             title="Lacagta Bishan"
             subtitle="Ardayda bixisay iyo kuwa aan bixin"
             centerValue={`${pct(paidActive, activeStudents.length)}%`}
             centerLabel="Bixiyay"
             items={[
-              { label: 'Bixiyay', value: paidActive, color: '#10B981' },
-              { label: 'Ma bixin', value: activeStudents.length - paidActive, color: '#EF4444' },
+              { label: 'Bixiyay', value: paidActive, color: '#0E9F6E' },
+              { label: 'Ma bixin', value: activeStudents.length - paidActive, color: '#E5484D' },
             ]}
             footer={{ label: 'La ururiyey', value: money(collectedThisMonth) }}
           />
         )}
       </div>
 
-      {/* Recent payments + notices */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        {canMoney && (
-          <div className={`${card} overflow-hidden`}>
-            <div className="px-5 py-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Banknote className="w-4 h-4 text-emerald-500" />
-                Lacag-bixinta Ugu Dambeysay
-              </h3>
-              <button
-                type="button"
-                onClick={() => canFees && setActiveModule('fees')}
-                className="text-xs font-semibold text-[#005A51] dark:text-teal-400 hover:underline"
-              >
-                Arag dhammaan
-              </button>
-            </div>
-            {recentPayments.length === 0 ? (
-              <p className="px-5 py-6 text-xs text-slate-500 dark:text-slate-400">Weli lacag lama diiwaangelin.</p>
-            ) : (
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="text-left text-slate-500 dark:text-slate-400">
-                    <th className="px-5 py-2 font-semibold">Taariikh</th>
-                    <th className="px-3 py-2 font-semibold">Ardayga</th>
-                    <th className="px-3 py-2 font-semibold">Fasal</th>
-                    <th className="px-3 py-2 font-semibold text-right">Lacag</th>
-                    <th className="px-5 py-2 font-semibold">Habka</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {recentPayments.map((p) => {
-                    const st = studentById.get(p.studentId);
-                    const cl = st ? classById.get(st.classId) : undefined;
-                    return (
-                      <tr key={p.id}>
-                        <td className="px-5 py-2.5 font-mono-numbers text-slate-600 dark:text-slate-300">{p.paymentDate}</td>
-                        <td className="px-3 py-2.5 font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[160px]">
-                          {st?.fullName || p.studentId}
-                        </td>
-                        <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300" dir="auto">
-                          {cl ? `${cl.name} · ${cl.shift || 'Subax'}` : '—'}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono-numbers font-bold text-emerald-600 dark:text-emerald-400">
-                          {money(p.amount)}
-                        </td>
-                        <td className="px-5 py-2.5 text-slate-600 dark:text-slate-300">
-                          <span className="inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                            {p.paymentMethod}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
-
-        <div className={`${card} overflow-hidden ${canMoney ? '' : 'xl:col-span-2'}`}>
-          <div className="px-5 py-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <Bell className="w-4 h-4 text-amber-500" />
-              Ogeysiisyada Ugu Dambeeyay
-            </h3>
-            <button
-              type="button"
-              onClick={() => setActiveModule('messaging')}
-              className="text-xs font-semibold text-[#005A51] dark:text-teal-400 hover:underline"
-            >
-              Arag dhammaan
-            </button>
-          </div>
-          {latestNotices.length === 0 ? (
-            <p className="px-5 py-6 text-xs text-slate-500 dark:text-slate-400">Ogeysiis ma jiro.</p>
-          ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-              {latestNotices.map((n) => (
-                <li key={n.id} className="px-5 py-3 flex items-start justify-between gap-3 text-xs">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">{n.title}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-numbers">{n.date}</p>
-                  </div>
-                  <span
-                    className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                      n.priority === 'Urgent'
-                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                        : n.priority === 'High'
-                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                        : 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
-                    }`}
-                  >
-                    {n.priority === 'Urgent' ? 'Degdeg' : n.priority === 'High' ? 'Muhiim' : 'Caadi'}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
-
       {/* Teachers */}
-      <div className={`${card} overflow-hidden`}>
-        <div className="px-5 py-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Presentation className="w-4 h-4 text-violet-500" />
+      <div className={`${card} dash-rise overflow-hidden`} style={rise(15)}>
+        <div className="px-5 pt-5 pb-1 flex items-center justify-between">
+          <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100 flex items-center gap-2">
             Macallimiinta
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300">
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#EFEAFF] dark:bg-violet-950/60 text-[#6D4AE0] dark:text-violet-300">
               {activeTeachers.length}
             </span>
           </h3>
@@ -786,9 +966,9 @@ export const DashboardModule: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveModule('teachers')}
-              className="text-xs font-semibold text-[#005A51] dark:text-teal-400 hover:underline"
+              className="text-xs font-semibold text-[#00897B] dark:text-teal-300 hover:underline"
             >
-              Arag dhammaan
+              Dhammaan →
             </button>
           )}
         </div>
@@ -807,11 +987,11 @@ export const DashboardModule: React.FC = () => {
               return (
                 <div
                   key={t.id}
-                  className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40"
+                  className="flex items-center gap-3 p-3 rounded-2xl border border-[#E3EDEB] dark:border-slate-800 bg-[#F7FBFA] dark:bg-slate-800/40 hover:border-[#7FC4BB] transition-colors"
                 >
                   <span
-                    className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white shrink-0 ${
-                      BAR_COLORS[i % BAR_COLORS.length]
+                    className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${
+                      i % 2 ? 'bg-[#FCA700] text-[#00463F]' : 'bg-[#005A51] text-[#FCA700]'
                     }`}
                   >
                     {initials}
@@ -845,7 +1025,7 @@ export const DashboardModule: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveModule('support')}
-              className={`${card} w-full px-5 py-3.5 flex items-center justify-between text-left hover:border-[#005A51] transition-colors`}
+              className={`${card} w-full px-5 py-3.5 flex items-center justify-between text-left`}
             >
               <span className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
                 <MessageSquare className="w-4 h-4 text-[#005A51] dark:text-teal-400" />
@@ -860,3 +1040,43 @@ export const DashboardModule: React.FC = () => {
     </div>
   );
 };
+
+type ClassRow = { cls: { id: string; name: string }; shift: string; total: number };
+const CLASS_BAR = ['#005A51', '#FCA700', '#00897B', '#6D4AE0', '#2563EB', '#E5484D', '#7FC4BB', '#B57400', '#0E9F6E', '#9A6BFF'];
+
+const ClassBars: React.FC<{ rows: ClassRow[]; max: number; mounted: boolean }> = ({ rows, max, mounted }) =>
+  rows.length === 0 ? (
+    <p className="text-xs text-slate-500 dark:text-slate-400">Weli arday lama diiwaangelin.</p>
+  ) : (
+    <div className="space-y-2.5" dir="rtl">
+      {rows.map((r, i) => (
+        <div key={r.cls.id} className="flex items-center gap-3 text-xs">
+          <span className="w-44 shrink-0 flex items-center gap-1.5 min-w-0">
+            <span className="truncate text-[13px] text-slate-800 dark:text-slate-100 font-bold">{r.cls.name}</span>
+            <span
+              className={`shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                r.shift === 'Habeen'
+                  ? 'bg-slate-800 text-slate-100 dark:bg-slate-700 dark:text-slate-100'
+                  : r.shift === 'Galab'
+                  ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+              }`}
+            >
+              {r.shift === 'Habeen' ? 'ليلي' : r.shift === 'Galab' ? 'مسائي' : 'صباحي'}
+            </span>
+          </span>
+          <div className="flex-1 h-3 rounded-full bg-[#F2F7F6] dark:bg-slate-800 overflow-hidden">
+            <div
+              className="h-full rounded-full"
+              style={{
+                width: mounted ? `${(r.total / max) * 100}%` : '0%',
+                backgroundColor: CLASS_BAR[i % CLASS_BAR.length],
+                transition: `width 800ms cubic-bezier(.22,1,.36,1) ${i * 50}ms`,
+              }}
+            />
+          </div>
+          <span className="w-7 text-left font-mono-numbers font-bold text-slate-800 dark:text-slate-100">{r.total}</span>
+        </div>
+      ))}
+    </div>
+  );
