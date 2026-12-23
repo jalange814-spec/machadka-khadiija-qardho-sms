@@ -14,7 +14,7 @@ export const LoginBackground: React.FC = () => (
       loading="eager"
       className="login-kenburns absolute inset-0 w-full h-full object-cover object-center"
     />
-    <div className="absolute inset-0 bg-gradient-to-b from-[#031F1C]/70 via-[#031F1C]/35 to-[#031F1C]/85 lg:bg-gradient-to-r lg:from-[#031F1C]/80 lg:via-[#031F1C]/40 lg:to-[#031F1C]/75" />
+    <div className="absolute inset-0 bg-gradient-to-b from-[#031F1C]/70 via-[#031F1C]/35 to-[#031F1C]/85 lg:bg-gradient-to-r lg:from-[#031F1C]/75 lg:via-[#031F1C]/20 lg:to-[#031F1C]/60" />
     <div className="absolute -left-24 -top-24 w-[420px] h-[420px] rounded-full bg-[#005A51]/40 blur-3xl" />
     <div className="absolute -right-24 bottom-0 w-[380px] h-[380px] rounded-full bg-[#FCA700]/15 blur-3xl" />
     <style>{`
