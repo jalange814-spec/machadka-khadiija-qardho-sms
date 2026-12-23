@@ -260,7 +260,7 @@ export const TeacherDashboardModule: React.FC = () => {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className={`text-[14px] font-bold truncate ${st === 'now' ? 'text-white' : 'text-slate-900 dark:text-slate-100'}`} dir="auto">
-                        {sub?.name || s.subjectId}
+                        {sub ? sub.nameArabic || sub.nameSomali : s.subjectId}
                       </p>
                       <p className={`text-[11px] font-semibold truncate ${muted}`} dir="auto">
                         {cls ? `${cls.name} · ${cls.shift || 'Subax'}` : s.classId}
