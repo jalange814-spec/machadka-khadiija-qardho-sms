@@ -37,6 +37,7 @@ import {
   FileQuestion,
   ShieldCheck,
   Lock,
+  Bell,
 } from 'lucide-react';
 import { RbacPermissionPolicy, UserRole } from '../types';
 import { canAccessModule } from '../utils/rbac';
@@ -213,6 +214,14 @@ export const NAVIGATION_GROUPS: NavParentGroup[] = [
         module: 'student_portal',
         tab: 'fees',
         icon: CreditCard,
+        isVisible: (r) => canAccessModule(r, 'student_portal'),
+      },
+      {
+        key: 'portal_announcements',
+        label: 'Ogeysiisyada',
+        module: 'student_portal',
+        tab: 'announcements',
+        icon: Bell,
         isVisible: (r) => canAccessModule(r, 'student_portal'),
       },
       {

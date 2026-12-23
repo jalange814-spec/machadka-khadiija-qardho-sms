@@ -531,50 +531,6 @@ export const StudentPortalModule: React.FC = () => {
           </div>
         </div>
 
-        {/* Credentials Box (Never displays plaintext password) */}
-        <div className="bg-teal-950/70 border border-teal-500/40 rounded-xl p-3.5 space-y-2 w-full md:w-auto min-w-[270px] text-xs">
-          <div className="flex items-center justify-between text-[11px] text-amber-300 font-semibold border-b border-teal-800/80 pb-1">
-            <span className="flex items-center gap-1">
-              <Key className="w-3.5 h-3.5" />
-              Xogta Akoonka (Account Info)
-            </span>
-            <span className="text-[10px] text-emerald-300 font-bold">Protected</span>
-          </div>
-
-          <div className="space-y-1 font-mono-numbers">
-            <div className="flex justify-between gap-3">
-              <span className="text-teal-200 text-[11px]">Username:</span>
-              <span className="font-bold text-white">{studentUsername}</span>
-            </div>
-            <div className="flex justify-between gap-3">
-              <span className="text-teal-200 text-[11px]">Password:</span>
-              <span className="font-bold text-amber-300">
-                {currentStudent.mustChangePassword ? 'Bilowga (Beddel Qasab ah)' : '•••••••• (La Xafiday)'}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={handleCopyCredentials}
-              className="py-1 px-2.5 bg-teal-800 hover:bg-teal-700 text-teal-100 rounded text-[11px] font-medium transition-colors flex items-center justify-center gap-1"
-            >
-              {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-              {copied ? 'Koobiyay' : 'Koobiyeey'}
-            </button>
-            {currentRole === 'Student' && STUDENT_CAN_CHANGE_PASSWORD && (
-              <button
-                type="button"
-                onClick={() => handleTabChange('security')}
-                className="flex-1 py-1 px-2.5 bg-amber-400 hover:bg-amber-300 text-slate-900 rounded text-[11px] font-bold transition-colors flex items-center justify-center gap-1 shadow-2xs"
-              >
-                <Lock className="w-3 h-3" />
-                Beddel Furaha Sirta ah
-              </button>
-            )}
-          </div>
-        </div>
       </div>
 
       {/* Parents with several children pick which child to view */}
@@ -597,97 +553,6 @@ export const StudentPortalModule: React.FC = () => {
           </select>
         </div>
       )}
-
-      {/* Portal Module Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap border-b border-slate-200 dark:border-slate-800 pb-2">
-        <button
-          onClick={() => handleTabChange('overview')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-            activeTab === 'overview'
-              ? 'bg-[#005A51] text-white'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          Dulmar & ID Card
-        </button>
-        <button
-          onClick={() => handleTabChange('exams')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-            activeTab === 'exams'
-              ? 'bg-[#005A51] text-white'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          Natiijooyinka Imtixaanka ({combinedRows.length})
-        </button>
-        <button
-          onClick={() => handleTabChange('attendance')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-            activeTab === 'attendance'
-              ? 'bg-[#005A51] text-white'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          Xaadirinta ({attRate}%)
-        </button>
-        <button
-          onClick={() => handleTabChange('fees')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-            activeTab === 'fees'
-              ? 'bg-[#005A51] text-white'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          Biilasha & Rasiidadka (${totalFeesDue} Baaqi)
-        </button>
-        <button
-          onClick={() => handleTabChange('announcements')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1 ${
-            activeTab === 'announcements'
-              ? 'bg-[#005A51] text-white'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Bell className="w-3.5 h-3.5" />
-          Ogeysiisyada ({studentAnnouncements.length})
-        </button>
-        {(
-          <button
-            onClick={() => handleTabChange('timetable')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-              activeTab === 'timetable'
-                ? 'bg-[#005A51] text-white'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            Jadwalka Casharrada ({studentTimetable.length})
-          </button>
-        )}
-        <button
-          onClick={() => handleTabChange('top10')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1.5 ${
-            activeTab === 'top10'
-              ? 'bg-[#005A51] text-white'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Award className="w-3.5 h-3.5" />
-          Top 10 Ardayda
-        </button>
-        {currentRole === 'Student' && STUDENT_CAN_CHANGE_PASSWORD && (
-          <button
-            onClick={() => handleTabChange('security')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1.5 ${
-              activeTab === 'security'
-                ? 'bg-amber-500 text-slate-950'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Lock className="w-3.5 h-3.5" />
-            Beddel Furaha (Password)
-          </button>
-        )}
-      </div>
 
       {activeTab === 'top10' && <HonorRoll />}
 
@@ -741,8 +606,8 @@ export const StudentPortalModule: React.FC = () => {
             </div>
           </div>
 
-          {/* Read-Only Student ID Card & Personal Info */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Read-Only Student ID Card */}
+          <div className="grid grid-cols-1 gap-5 max-w-xl">
             {/* Digital Student ID Card (Strictly Read-Only, No Print) */}
             <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -873,67 +738,6 @@ export const StudentPortalModule: React.FC = () => {
               </div>
             </div>
 
-            {/* Read-Only Personal & Guardian Profile Details */}
-            <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                  <UserCheck className="w-4 h-4 text-[#005A51]" />
-                  Macluumaadka Shakhsiga ah & Waalidka (View Only)
-                </h3>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-semibold">
-                  Read-Only
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
-                  <span className="text-[10px] text-slate-400 block">Jinsiga (Gender):</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
-                    {currentStudent.gender === 'Female' ? 'Dheddig (Female)' : 'Lab (Male)'}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
-                  <span className="text-[10px] text-slate-400 block">Taariikhda Dhalashada:</span>
-                  <span className="font-mono-numbers font-semibold text-slate-800 dark:text-slate-200">
-                    {currentStudent.birthDate}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
-                  <span className="text-[10px] text-slate-400 block">Dhiigga (Blood Group):</span>
-                  <span className="font-bold text-red-600">{currentStudent.bloodGroup}</span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
-                  <span className="text-[10px] text-slate-400 block">Username-kaaga Gaarka ah:</span>
-                  <span className="font-mono-numbers font-bold text-[#005A51] dark:text-teal-400">
-                    {studentUsername}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 col-span-2">
-                  <span className="text-[10px] text-slate-400 block">Magaca Waalidka & Xiriirka:</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
-                    {currentStudent.guardianName} ({currentStudent.guardianRelation})
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
-                  <span className="text-[10px] text-slate-400 block">Taleefanka Waalidka:</span>
-                  <span className="font-mono-numbers font-semibold text-slate-800 dark:text-slate-200">
-                    {currentStudent.guardianPhone}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
-                  <span className="text-[10px] text-slate-400 block">Cida laga heli karo:</span>
-                  <span className="font-mono-numbers font-semibold text-rose-600">
-                    {currentStudent.emergencyContact}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 col-span-2">
-                  <span className="text-[10px] text-slate-400 block">Cinwaanka (Address):</span>
-                  <span className="text-slate-700 dark:text-slate-300">
-                    {currentStudent.guardianAddress}
-                  </span>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
       )}
@@ -944,10 +748,6 @@ export const StudentPortalModule: React.FC = () => {
           <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
             <span className="font-bold text-slate-800 dark:text-slate-200">
               Buundooyinka Imtixaanka ee {currentStudent.fullName}
-            </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg font-semibold text-[11px]">
-              <Eye className="w-3.5 h-3.5" />
-              Eegis Kaliya (View Only)
             </span>
           </div>
 
@@ -1077,7 +877,6 @@ export const StudentPortalModule: React.FC = () => {
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xs">
             <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 font-bold text-xs text-slate-800 dark:text-slate-200 flex items-center justify-between">
               <span>Biilasha & Lacag-bixinta Ardayga</span>
-              <span className="text-[11px] text-slate-500 font-normal">Eegis Kaliya (View Only)</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
@@ -1168,7 +967,6 @@ export const StudentPortalModule: React.FC = () => {
             <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
               Ogeysiisyada & Farriimaha Maamulka
             </h3>
-            <span className="text-[11px] text-slate-400">Eegis Kaliya (Read-Only)</span>
           </div>
           {studentAnnouncements.length > 0 ? (
             <div className="space-y-3">
