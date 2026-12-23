@@ -2008,6 +2008,30 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
                 </div>
               )}
 
+              {isSuperAdmin && !['Student', 'Parent', 'Teacher'].includes(accountForm.role) && (
+                <label className="flex items-start gap-2 cursor-pointer p-2.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30">
+                  <input
+                    type="checkbox"
+                    checked={accountForm.permissions.includes('read_only')}
+                    onChange={(e) =>
+                      setAccountForm({
+                        ...accountForm,
+                        permissions: e.target.checked
+                          ? [...accountForm.permissions.filter((p) => p !== 'read_only'), 'read_only']
+                          : accountForm.permissions.filter((p) => p !== 'read_only'),
+                      })
+                    }
+                    className="mt-0.5 rounded border-slate-300 text-[#005A51]"
+                  />
+                  <span>
+                    <span className="block font-semibold text-slate-800 dark:text-slate-100">Eegis kaliya (read-only)</span>
+                    <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                      Wax walba wuu arki karaa, laakiin waxba ma beddeli karo (tusaale akoonka dib-u-eegista Google Play).
+                    </span>
+                  </span>
+                </label>
+              )}
+
               {isSuperAdmin &&
                 !['Super Admin', 'Administrator', 'Academic Manager', 'Receptionist', 'Student', 'Parent'].includes(
                   accountForm.role
