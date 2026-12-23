@@ -30,6 +30,7 @@ import {
   Presentation,
   Phone,
   Megaphone,
+  Moon,
 } from 'lucide-react';
 
 const MONTHS_SO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -537,6 +538,25 @@ export const DashboardModule: React.FC = () => {
   const greeting = hour < 12 ? 'Subax wanaagsan,' : hour < 17 ? 'Galab wanaagsan,' : 'Habeen wanaagsan,';
   const displayName = currentUser?.fullName || settings.institutionName;
   const attPctToday = pct(presentToday.size, activeStudents.length);
+  const hijriLabel = (() => {
+    try {
+      const parts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).formatToParts(now);
+      const g = (t: string) => parts.find((x) => x.type === t)?.value || '';
+      const d = g('day');
+      return d ? `${d} ${g('month')} ${g('year')} H` : '';
+    } catch {
+      return '';
+    }
+  })();
+  const MONEY_CARD: Record<string, string> = {
+    collected: 'bg-gradient-to-br from-[#0E9F6E] to-[#005A51]',
+    outstanding: 'bg-gradient-to-br from-[#F59E0B] to-[#E5484D]',
+    expenses: 'bg-gradient-to-br from-[#3B82F6] to-[#6D4AE0]',
+  };
 
   const TINT: Record<string, string> = {
     'bg-emerald-500': 'bg-[#E6F6F4] text-[#005A51] dark:bg-teal-950/60 dark:text-teal-300',
@@ -590,6 +610,12 @@ export const DashboardModule: React.FC = () => {
                 <CalendarDays className="w-4 h-4" />
                 {dateLabel}
               </span>
+              {hijriLabel && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FCA700]/15 px-2.5 py-0.5 text-[#FFD580]">
+                  <Moon className="w-3.5 h-3.5" />
+                  {hijriLabel}
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5">
                 <Clock className="w-4 h-4" />
                 {timeLabel}
@@ -601,8 +627,7 @@ export const DashboardModule: React.FC = () => {
               <span className="text-[#FCA700]">!</span>
             </h1>
             <p className="text-[13px] sm:text-sm text-[#D3ECE8]">
-              {activeStudents.length} arday ayaa firfircoon
-              {attendanceTakenToday ? ` · xaadirinta maanta ${attPctToday}%` : ' · xaadirinta maanta weli lama qaadin'}
+              {attendanceTakenToday ? `Xaadirinta maanta ${attPctToday}%` : 'Xaadirinta maanta weli lama qaadin'}
               {latestNotices.length > 0 ? ` · ${latestNotices.length} ogeysiis` : ''}
             </p>
             {heroActions.length > 0 && (
@@ -649,31 +674,104 @@ export const DashboardModule: React.FC = () => {
       </section>
 
       {/* KPI cards */}
-      <div className={`grid grid-cols-2 ${kpis.length >= 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4'} gap-3 sm:gap-4`}>
-        {kpis.map((k, i) => (
+      <div
+        className={`grid grid-cols-2 ${
+          kpis.length >= 5 ? 'lg:grid-cols-3 2xl:grid-cols-5' : 'lg:grid-cols-4'
+        } gap-3 sm:gap-4`}
+      >
+        {kpis.map((k, i) => {
+          const mc = MONEY_CARD[k.key];
+          return (
           <button
             key={k.key}
             type="button"
             onClick={k.onClick}
             style={rise(i + 1)}
-            className={`${card} dash-rise text-left p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 active:scale-[0.98]`}
+            className={`${
+              mc
+                ? `dash-card relative overflow-hidden rounded-[20px] ${mc} text-white shadow-[0_10px_24px_rgba(0,64,56,0.18)]`
+                : card
+            } dash-rise text-left p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 active:scale-[0.98]`}
           >
+            {mc && <span className="pointer-events-none absolute -right-8 -top-10 w-28 h-28 rounded-full bg-white/10" />}
             <span
-              className={`w-11 h-11 sm:w-12 sm:h-12 rounded-[14px] flex items-center justify-center shrink-0 ${
-                TINT[k.tile] || TINT['bg-emerald-500']
+              className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-[14px] flex items-center justify-center shrink-0 ${
+                mc ? 'bg-white/20 text-white' : TINT[k.tile] || TINT['bg-emerald-500']
               }`}
             >
               {k.icon}
             </span>
-            <span className="min-w-0">
-              <span className="block text-[12px] font-semibold text-slate-500 dark:text-slate-400 truncate">{k.label}</span>
-              <span className="block text-[22px] sm:text-2xl font-extrabold font-mono-numbers text-[#0F2A27] dark:text-white leading-tight">
+            <span className="relative min-w-0">
+              <span
+                className={`block text-[12px] font-semibold truncate ${
+                  mc ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {k.label}
+              </span>
+              <span
+                className={`block text-[22px] sm:text-2xl font-extrabold font-mono-numbers leading-tight ${
+                  mc ? 'text-white' : 'text-[#0F2A27] dark:text-white'
+                }`}
+              >
                 {renderValue(k.value)}
               </span>
-              <span className="block text-[11px] font-semibold text-[#00897B] dark:text-teal-300 truncate">{k.sub}</span>
+              <span
+                className={`block text-[11px] font-semibold truncate ${
+                  mc ? 'text-white/90' : 'text-[#00897B] dark:text-teal-300'
+                }`}
+              >
+                {k.sub}
+              </span>
             </span>
           </button>
-        ))}
+          );
+        })}
+      </div>
+
+      {/* Statistics donuts */}
+      <div className={`grid grid-cols-1 md:grid-cols-2 ${canMoney ? 'lg:grid-cols-3' : ''} gap-4`}>
+        <DonutCard
+          className="dash-rise"
+          style={rise(2)}
+          title="Jinsiga Ardayda"
+          subtitle={`${femaleCount} gabdho · ${activeStudents.length - femaleCount} wiil`}
+          centerValue={String(activeStudents.length)}
+          centerLabel="Wadarta"
+          items={[
+            { label: 'Gabdho', value: femaleCount, color: '#005A51' },
+            { label: 'Wiilal', value: activeStudents.length - femaleCount, color: '#FCA700' },
+          ]}
+        />
+        <DonutCard
+          className="dash-rise"
+          style={rise(3)}
+          title="Xaaladda Ardayda"
+          subtitle="Inta dhigta iyo inta joogsatay"
+          centerValue={String(statusCounts.active)}
+          centerLabel="Firfircoon"
+          items={[
+            { label: 'Firfircoon', value: statusCounts.active, color: '#0E9F6E' },
+            { label: 'La hakiyay', value: statusCounts.suspended, color: '#FCA700' },
+            { label: 'Ka baxay', value: statusCounts.left, color: '#E5484D' },
+            { label: 'La wareejiyay', value: statusCounts.transferred, color: '#6D4AE0' },
+          ]}
+        />
+        {canMoney && (
+          <DonutCard
+            className="dash-rise"
+            style={rise(4)}
+            title="Lacagta Bishan"
+            subtitle="Ardayda bixisay iyo kuwa aan bixin"
+            centerValue={`${pct(paidActive, activeStudents.length)}%`}
+            centerLabel="Bixiyay"
+            items={[
+              { label: 'Bixiyay', value: paidActive, color: '#0E9F6E' },
+              { label: 'Ma bixin', value: activeStudents.length - paidActive, color: '#E5484D' },
+            ]}
+            footer={{ label: 'La ururiyey', value: money(collectedThisMonth) }}
+          />
+        )}
       </div>
 
       {/* Liiska sharafta */}
@@ -905,51 +1003,6 @@ export const DashboardModule: React.FC = () => {
               ))}
             </div>
           </div>
-        )}
-      </div>
-
-      {/* Statistics donuts */}
-      <div className={`grid grid-cols-1 md:grid-cols-2 ${canMoney ? 'xl:grid-cols-3' : 'xl:grid-cols-2'} gap-4`}>
-        <DonutCard
-          className="dash-rise"
-          style={rise(12)}
-          title="Jinsiga Ardayda"
-          subtitle={`${femaleCount} gabdho · ${activeStudents.length - femaleCount} wiil`}
-          centerValue={String(activeStudents.length)}
-          centerLabel="Wadarta"
-          items={[
-            { label: 'Gabdho', value: femaleCount, color: '#005A51' },
-            { label: 'Wiilal', value: activeStudents.length - femaleCount, color: '#FCA700' },
-          ]}
-        />
-        <DonutCard
-          className="dash-rise"
-          style={rise(13)}
-          title="Xaaladda Ardayda"
-          subtitle="Inta dhigta iyo inta joogsatay"
-          centerValue={String(statusCounts.active)}
-          centerLabel="Firfircoon"
-          items={[
-            { label: 'Firfircoon', value: statusCounts.active, color: '#0E9F6E' },
-            { label: 'La hakiyay', value: statusCounts.suspended, color: '#FCA700' },
-            { label: 'Ka baxay', value: statusCounts.left, color: '#E5484D' },
-            { label: 'La wareejiyay', value: statusCounts.transferred, color: '#6D4AE0' },
-          ]}
-        />
-        {canMoney && (
-          <DonutCard
-            className="dash-rise"
-            style={rise(14)}
-            title="Lacagta Bishan"
-            subtitle="Ardayda bixisay iyo kuwa aan bixin"
-            centerValue={`${pct(paidActive, activeStudents.length)}%`}
-            centerLabel="Bixiyay"
-            items={[
-              { label: 'Bixiyay', value: paidActive, color: '#0E9F6E' },
-              { label: 'Ma bixin', value: activeStudents.length - paidActive, color: '#E5484D' },
-            ]}
-            footer={{ label: 'La ururiyey', value: money(collectedThisMonth) }}
-          />
         )}
       </div>
 
