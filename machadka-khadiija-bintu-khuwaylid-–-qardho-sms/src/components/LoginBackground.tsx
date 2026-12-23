@@ -1,5 +1,5 @@
 import React from 'react';
-import { GraduationCap, Users, CalendarCheck, Award, Wallet } from 'lucide-react';
+import { GraduationCap } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 /** Hal sawir oo keliya: xarunta machadka (sawir sare), oo si tartiib ah u soo dhowaanaya. */
@@ -25,13 +25,6 @@ export const LoginBackground: React.FC = () => (
   </div>
 );
 
-const FEATURES = [
-  { icon: Users, label: 'Ardayda' },
-  { icon: CalendarCheck, label: 'Xaadirinta' },
-  { icon: Award, label: 'Imtixaanada' },
-  { icon: Wallet, label: 'Maaliyadda' },
-];
-
 /** Qoraalka weyn ee bidixda (desktop-ka oo kaliya). */
 export const LoginHero: React.FC = () => {
   const { settings } = useApp();
@@ -53,20 +46,6 @@ export const LoginHero: React.FC = () => {
       <p dir="rtl" lang="ar" className="mt-4 text-[20px] font-semibold text-white/90 leading-relaxed">
         معهد خديجة بنت خويلد لعلوم الشرعية واللغة العربية – قرطو
       </p>
-      <p className="mt-5 text-[16px] leading-relaxed text-white/80 max-w-[480px]">
-        Ardayda, xaadirinta, imtixaanada iyo maaliyadda machadka oo hal meel ku jira, si ammaan ah oo casri ah.
-      </p>
-      <div className="mt-8 flex flex-wrap gap-2.5">
-        {FEATURES.map(({ icon: Icon, label }) => (
-          <span
-            key={label}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/10 border border-white/20 backdrop-blur-md text-[13px] font-semibold"
-          >
-            <Icon className="w-4 h-4 text-[#FCA700]" />
-            {label}
-          </span>
-        ))}
-      </div>
     </div>
   );
 };
