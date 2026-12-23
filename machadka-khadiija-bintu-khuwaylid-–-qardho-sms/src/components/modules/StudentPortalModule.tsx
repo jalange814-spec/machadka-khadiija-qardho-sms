@@ -13,6 +13,7 @@ import {
 } from '../../context/AppContext';
 import { PortalLoginModule } from './PortalLoginModule';
 import { HonorRoll } from '../HonorRoll';
+import { CountUp, GREETING, dayPartOf, hijriLabel, motivationFor, useNow } from '../common/PortalGreeting';
 import { classResult } from '../../utils/classAverage';
 
 // Ardaygu ma beddeli karo furaha: maamulka ayaa bixiya (qaybta beddelka waa qarsoon tahay).
@@ -36,6 +37,11 @@ import {
   Bell,
   UserCheck,
   ShieldAlert,
+  Sun,
+  Sunset,
+  Moon,
+  Sparkles,
+  CalendarDays,
 } from 'lucide-react';
 
 type PortalTab =
@@ -81,6 +87,7 @@ export const StudentPortalModule: React.FC = () => {
     currentRole === 'Academic Manager';
   const [adminBypassLogin, setAdminBypassLogin] = useState(isAdminRole);
   const isStudentOrParent = currentRole === 'Student' || currentRole === 'Parent';
+  const now = useNow();
 
   const parentChildIds =
     currentRole === 'Parent'
@@ -494,44 +501,88 @@ export const StudentPortalModule: React.FC = () => {
       </div>
       )}
 
-      {/* Student Identity & Account Card (View Only) */}
-      <div className="bg-gradient-to-r from-[#005A51] via-[#007A6E] to-[#005A51] text-white rounded-xl p-5 shadow-sm border border-teal-700/60 flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-        <div className="flex items-center gap-4">
-          <ProfileAvatar photoUrl={currentStudent.photoUrl} gender={currentStudent.gender} name={currentStudent.fullName} className="w-16 h-16 rounded-full border-2 border-amber-300 shadow-md bg-white" />
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-lg font-bold text-white">{currentStudent.fullName}</h3>
-              <span className="text-[11px] bg-teal-900/60 text-amber-300 px-2 py-0.5 rounded-full border border-amber-400/30">
-                {currentStudent.status}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-teal-100 font-mono-numbers mt-1.5">
-              <span>
-                ID: <strong>{currentStudent.id}</strong>
-              </span>
-              <span>·</span>
-              <span>
-                Roll: <strong>{currentStudent.rollNumber}</strong>
-              </span>
-              <span>·</span>
-              <span>
-                Fasalka:{' '}
-                <strong>
-                  {studentClass?.name} ({currentStudent.section}) ·{' '}
-                  {currentStudent.shift || studentClass?.shift || 'Subax'}
-                </strong>
-              </span>
-            </div>
-            <div className="text-[11px] text-amber-200 mt-1 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5" />
-              <span>
-                Muddada Waxbarashada: <strong>{experience.formattedEnglish}</strong> ({experience.formattedSomali})
-              </span>
-            </div>
-          </div>
-        </div>
+      {/* Salaanta + erayada dhiirigelinta + aqoonsiga ardayga */}
+      {(() => {
+        const part = dayPartOf(now);
+        const firstName = (currentStudent.fullName || '').trim().split(/\s+/)[0] || currentStudent.fullName;
+        const seed = (currentStudent.id || '').split('').reduce((n, ch) => n + ch.charCodeAt(0), 0);
+        const message = motivationFor(now, part, seed);
+        const hijri = hijriLabel(now);
+        const PartIcon = part === 'subax' ? Sun : part === 'galab' ? Sunset : Moon;
+        const isParent = currentRole === 'Parent';
+        return (
+          <section className="dash-rise relative overflow-hidden rounded-[24px] bg-[#005A51] text-white p-5 sm:p-7">
+            <div className="pointer-events-none absolute -right-16 -top-24 w-72 h-72 rounded-full bg-white/[0.06]" />
+            <div className="pointer-events-none absolute right-32 -bottom-28 w-56 h-56 rounded-full bg-[#FCA700]/10" />
+            <div className="relative flex flex-col lg:flex-row lg:items-center gap-5">
+              <div className="flex-1 min-w-0 space-y-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] font-semibold text-[#A7D7D1]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CalendarDays className="w-4 h-4" />
+                    {now.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
+                  </span>
+                  {hijri && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FCA700]/15 px-2.5 py-0.5 text-[#FFD580]">
+                      <Moon className="w-3.5 h-3.5" />
+                      {hijri}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-4">
+                  <ProfileAvatar
+                    photoUrl={currentStudent.photoUrl}
+                    gender={currentStudent.gender}
+                    name={currentStudent.fullName}
+                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 border-[#FCA700] shadow-md bg-white shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-medium text-[#A7D7D1] inline-flex items-center gap-1.5">
+                      <PartIcon className="w-4 h-4 text-[#FCA700]" />
+                      {isParent ? `${GREETING[part]}, waalidka` : `${GREETING[part]},`}
+                    </p>
+                    <h1 className="text-2xl sm:text-[30px] leading-tight font-extrabold tracking-tight truncate">
+                      {isParent ? currentStudent.fullName : firstName}
+                      <span className="text-[#FCA700]">!</span>
+                    </h1>
+                  </div>
+                </div>
 
-      </div>
+                <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-3 flex items-start gap-3">
+                  <Sparkles className="w-5 h-5 text-[#FCA700] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="text-[14px] sm:text-[15px] font-semibold leading-snug">{message}</p>
+                    <p className="mt-1.5 text-[15px] text-[#FFD580] font-arabic" dir="rtl" lang="ar">
+                      ﴿وَقُل رَّبِّ زِدْنِي عِلْمًا﴾ <span className="text-[11px] text-[#A7D7D1]">(طه: ١١٤)</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-numbers">
+                  <span className="rounded-full bg-white/10 px-2.5 py-1">
+                    ID: <strong>{currentStudent.id}</strong>
+                  </span>
+                  <span className="rounded-full bg-white/10 px-2.5 py-1" dir="auto">
+                    {studentClass?.name} ({currentStudent.section}) · {currentStudent.shift || studentClass?.shift || 'Subax'}
+                  </span>
+                  <span className="rounded-full bg-[#FCA700]/20 text-[#FFD580] px-2.5 py-1 inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    {experience.formattedSomali}
+                  </span>
+                </div>
+              </div>
+
+              {/* Sawir: buugaag + koofiyad */}
+              <div className="hidden lg:block relative w-[230px] h-[160px] shrink-0 dash-float" aria-hidden="true">
+                <div className="absolute left-8 top-2 w-40 h-40 rounded-full bg-white/[0.07]" />
+                <div className="absolute left-[22px] bottom-3 w-[170px] h-7 rounded-md bg-[#FCA700]" />
+                <div className="absolute left-[36px] bottom-10 w-[146px] h-7 rounded-md bg-[#00897B]" />
+                <div className="absolute left-[30px] bottom-[68px] w-[156px] h-7 rounded-md bg-[#E6F6F4]" />
+                <Award className="absolute left-[82px] top-0 w-14 h-14 text-[#FCA700]" strokeWidth={1.8} />
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Parents with several children pick which child to view */}
       {currentRole === 'Parent' && parentChildren.length > 1 && (
@@ -561,46 +612,62 @@ export const StudentPortalModule: React.FC = () => {
         <div className="space-y-5">
           <HonorRoll temporary />
           {/* KPIs */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="dash-rise dash-card relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#FCA700] to-[#E69500] text-[#00463F] p-5 shadow-[0_10px_24px_rgba(181,116,0,0.25)]" style={{ animationDelay: '60ms' }}>
+              <span className="pointer-events-none absolute -right-8 -top-10 w-28 h-28 rounded-full bg-white/20" />
+              <div className="relative flex items-center justify-between text-[12px] font-bold">
                 <span>Celceliska Buundooyinka</span>
-                <Award className="w-4 h-4 text-amber-500" />
+                <span className="w-9 h-9 rounded-xl bg-white/30 flex items-center justify-center">
+                  <Award className="w-5 h-5" />
+                </span>
               </div>
-              <div className="text-2xl font-bold font-mono-numbers text-slate-900 dark:text-slate-100">
-                {avgPercentage}%
+              <div className="relative text-3xl font-extrabold font-mono-numbers mt-1">
+                <CountUp value={avgPercentage} format={(n) => `${Math.round(n)}%`} />
               </div>
-              <p className="text-[11px] text-emerald-600 font-semibold">
-                {avgPercentage >= 50 ? 'Gudbay (Passed)' : studentMarks.length === 0 ? 'Weli imtixaan ma jiro' : 'Haray (At-risk)'}
+              <p className="relative text-[12px] font-bold">
+                {studentMarks.length === 0
+                  ? 'Weli imtixaan ma jiro'
+                  : avgPercentage >= 85
+                  ? 'Aad baad u fiican tahay. Sii wad!'
+                  : avgPercentage >= 50
+                  ? 'Gudbay. Waad awoodaa inaad kor u kacdo!'
+                  : 'Dadaal dheeri ah ayaa kuu baahan. Waad awoodaa!'}
               </p>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
+            <div className="dash-rise dash-card relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#0E9F6E] to-[#005A51] text-white p-5 shadow-[0_10px_24px_rgba(0,64,56,0.2)]" style={{ animationDelay: '120ms' }}>
+              <span className="pointer-events-none absolute -right-8 -top-10 w-28 h-28 rounded-full bg-white/10" />
+              <div className="relative flex items-center justify-between text-[12px] font-bold text-white/90">
                 <span>Heerka Xaadirinta</span>
-                <CalendarCheck className="w-4 h-4 text-emerald-600" />
+                <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
+                  <CalendarCheck className="w-5 h-5" />
+                </span>
               </div>
-              <div className="text-2xl font-bold font-mono-numbers text-slate-900 dark:text-slate-100">
-                {attRate}%
+              <div className="relative text-3xl font-extrabold font-mono-numbers mt-1">
+                <CountUp value={attRate} format={(n) => `${Math.round(n)}%`} />
               </div>
-              <p className="text-[11px] text-slate-400 font-mono-numbers">
-                {presentAtt} Jooga / {totalAtt} Cashar
+              <p className="relative text-[12px] font-semibold text-white/90 font-mono-numbers">
+                {presentAtt} jooga / {totalAtt} cashar
               </p>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
+            <div
+              className={`dash-rise dash-card relative overflow-hidden rounded-[20px] bg-gradient-to-br ${
+                totalFeesDue > 0 ? 'from-[#F59E0B] to-[#E5484D]' : 'from-[#3B82F6] to-[#6D4AE0]'
+              } text-white p-5 shadow-[0_10px_24px_rgba(60,40,140,0.2)]`}
+              style={{ animationDelay: '180ms' }}
+            >
+              <span className="pointer-events-none absolute -right-8 -top-10 w-28 h-28 rounded-full bg-white/10" />
+              <div className="relative flex items-center justify-between text-[12px] font-bold text-white/90">
                 <span>Baaqiga Waxbarashada</span>
-                <CreditCard className="w-4 h-4 text-[#005A51]" />
+                <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
+                  <CreditCard className="w-5 h-5" />
+                </span>
               </div>
-              <div
-                className={`text-2xl font-bold font-mono-numbers ${
-                  totalFeesDue > 0 ? 'text-amber-600' : 'text-emerald-600'
-                }`}
-              >
-                ${totalFeesDue.toFixed(2)}
+              <div className="relative text-3xl font-extrabold font-mono-numbers mt-1">
+                <CountUp value={totalFeesDue} format={(n) => `$${n.toFixed(2)}`} />
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="relative text-[12px] font-semibold text-white/90">
                 {totalFeesDue === 0 ? 'Kharashku waa bixisan yahay' : 'Biilasha bisha oo sugaya bixin'}
               </p>
             </div>
