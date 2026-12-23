@@ -83,7 +83,7 @@ export const TeacherDashboardModule: React.FC = () => {
 
   const now = useNow(30_000);
   const today = isoOf(now);
-  const part = dayPartOf(now);
+  const clockPart = dayPartOf(now);
 
   const me = useMemo(
     () =>
@@ -117,6 +117,28 @@ export const TeacherDashboardModule: React.FC = () => {
   const weekDays: string[] = timetableConfig?.days?.length ? timetableConfig.days : [...WEEK_DEFAULT];
   const showWeek = activeChildKey === 'dashboard_my_timetable';
   const classById = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
+
+  // Waqtiga shaqada macallinka (Subax / Galab / Habeen): marka hore xogta macallinka
+  // ("Waqtiga: Subax"), haddii kale fasallada jadwalkiisa.
+  const myShifts = useMemo(() => {
+    const found = new Set<DayPart>();
+    const txt = (me?.specialization || '').toLowerCase();
+    if (txt.includes('subax')) found.add('subax');
+    if (txt.includes('galab')) found.add('galab');
+    if (txt.includes('habeen')) found.add('habeen');
+    if (found.size === 0) {
+      for (const sl of mySlots) {
+        const sh = (classById.get(sl.classId)?.shift || '').toLowerCase();
+        if (sh.includes('subax')) found.add('subax');
+        else if (sh.includes('galab')) found.add('galab');
+        else if (sh.includes('habeen')) found.add('habeen');
+      }
+    }
+    return (['subax', 'galab', 'habeen'] as DayPart[]).filter((x) => found.has(x));
+  }, [me, mySlots, classById]);
+  // Haddii waqtiga hadda uu ka mid yahay waqtiyada macallinka, kaas ayaa la qaadanayaa; haddii kale waqtigiisa koowaad.
+  const part: DayPart = myShifts.length === 0 || myShifts.includes(clockPart) ? clockPart : myShifts[0];
+  const SHIFT_LABEL: Record<DayPart, string> = { subax: 'Subax', galab: 'Galab', habeen: 'Habeen' };
   const subjectById = useMemo(() => new Map(subjects.map((s) => [s.id, s])), [subjects]);
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const slotState = (range: string) => {
@@ -199,6 +221,15 @@ export const TeacherDashboardModule: React.FC = () => {
             <PartIcon className="w-4 h-4 text-[#FCA700]" />
             Assalaamu calaykum · {GREETING[part]}
           </p>
+          {myShifts.length > 0 && (
+            <p className="inline-flex items-center gap-1.5 rounded-full bg-[#FCA700] px-3 py-1 text-[12px] font-bold text-[#00463F]">
+              <Clock className="w-3.5 h-3.5" />
+              Ku soo dhawoow shaqada{' '}
+              {myShifts.length === 1
+                ? { subax: 'Subaxda', galab: 'Galabta', habeen: 'Habeenka' }[myShifts[0]]
+                : myShifts.map((x) => SHIFT_LABEL[x]).join(' & ')}
+            </p>
+          )}
           <h2 className="text-2xl sm:text-[32px] leading-tight font-extrabold tracking-tight">
             {title} {firstName}
             <span className="text-[#FCA700]">!</span>
