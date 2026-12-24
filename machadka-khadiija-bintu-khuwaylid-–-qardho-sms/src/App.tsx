@@ -26,6 +26,7 @@ import { SupportModule } from './components/modules/SupportModule';
 import { StudentPortalModule } from './components/modules/StudentPortalModule';
 import { PortalLoginModule } from './components/modules/PortalLoginModule';
 import { LoginBackground, LoginHero } from './components/LoginBackground';
+import { BottomTabBar } from './components/layout/BottomTabBar';
 import { PrintModal } from './components/modals/PrintModal';
 import { PortalLoginModal } from './components/modals/PortalLoginModal';
 import { ChangePasswordGate } from './components/common/ChangePasswordGate';
@@ -154,7 +155,7 @@ const AppContent: React.FC = () => {
           </div>
         )}
 
-        <main className="flex-1 min-w-0 w-full p-3 sm:p-5 lg:p-6 max-w-[1600px] mx-auto">
+        <main className="flex-1 min-w-0 w-full p-3 pb-28 sm:p-5 sm:pb-28 md:pb-5 lg:p-6 max-w-[1600px] mx-auto">
           {forbiddenNotice && (
             <div className="mb-4 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-xl p-4 flex items-center justify-between gap-3 text-xs text-rose-800 dark:text-rose-200">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -189,11 +190,12 @@ const AppContent: React.FC = () => {
         </main>
       </div>
 
+      <BottomTabBar />
       <PrintModal />
       <PortalLoginModal />
 
       {toast && (
-        <div className="fixed bottom-4 right-4 left-4 sm:left-auto z-50 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-xl border border-slate-700 flex items-center gap-2 text-xs font-medium animate-in fade-in slide-in-from-bottom-2 duration-200">
+        <div className="fixed bottom-24 md:bottom-4 right-4 left-4 sm:left-auto z-50 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-xl border border-slate-700 flex items-center gap-2 text-xs font-medium animate-in fade-in slide-in-from-bottom-2 duration-200">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span className="truncate">{toast}</span>
         </div>

@@ -631,7 +631,7 @@ export const DashboardModule: React.FC = () => {
               {latestNotices.length > 0 ? ` · ${latestNotices.length} ogeysiis` : ''}
             </p>
             {heroActions.length > 0 && (
-              <div className="flex flex-wrap gap-2.5 pt-2">
+              <div className="hidden sm:flex flex-wrap gap-2.5 pt-2">
                 {heroActions.map((a, i) => (
                   <button
                     key={a.key}
@@ -672,6 +672,33 @@ export const DashboardModule: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* Telefoonka: badhamada degdegga ah oo goobo ah */}
+      {actions.length > 0 && (
+        <div className="sm:hidden dash-rise grid grid-cols-4 gap-2" style={rise(1)}>
+          {actions.slice(0, 4).map((a, i) => (
+            <button
+              key={a.key}
+              type="button"
+              onClick={a.onClick}
+              className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform"
+            >
+              <span
+                className={`w-14 h-14 rounded-full flex items-center justify-center shadow-[0_6px_14px_-6px_rgba(0,64,56,0.35)] [&_svg]:w-6 [&_svg]:h-6 ${
+                  i === 0
+                    ? 'bg-[#FCA700] text-[#00463F]'
+                    : 'bg-white dark:bg-slate-900 text-[#005A51] dark:text-teal-300 border border-[#E3EDEB] dark:border-slate-800'
+                }`}
+              >
+                {a.icon}
+              </span>
+              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 text-center leading-tight line-clamp-2">
+                {a.title}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* KPI cards */}
       <div
@@ -887,7 +914,31 @@ export const DashboardModule: React.FC = () => {
             {recentPayments.length === 0 ? (
               <p className="px-5 pb-6 text-xs text-slate-500 dark:text-slate-400">Weli lacag lama diiwaangelin.</p>
             ) : (
-              <div className="px-3 pb-3 overflow-x-auto">
+              <>
+              {/* Telefoonka: liis fudud */}
+              <ul className="sm:hidden px-4 pb-4 space-y-2.5">
+                {recentPayments.slice(0, 5).map((p) => {
+                  const st = studentById.get(p.studentId);
+                  const cl = st ? classById.get(st.classId) : undefined;
+                  const nm = st?.fullName || p.studentId;
+                  return (
+                    <li key={p.id} className="flex items-center gap-3">
+                      <span className="w-10 h-10 rounded-2xl bg-[#E6F6F4] dark:bg-teal-950/60 text-[#005A51] dark:text-teal-300 flex items-center justify-center text-[13px] font-extrabold shrink-0">
+                        {nm.trim().charAt(0).toUpperCase()}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate">{nm}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate" dir="auto">
+                          {cl ? `${cl.name} · ` : ''}
+                          {p.paymentMethod} · <span className="font-mono-numbers">{p.paymentDate}</span>
+                        </p>
+                      </div>
+                      <span className="text-[14px] font-extrabold font-mono-numbers text-[#0E9F6E]">+{money(p.amount)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="hidden sm:block px-3 pb-3 overflow-x-auto">
                 <table className="w-full text-xs min-w-[520px]">
                   <thead>
                     <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400 bg-[#F2F7F6] dark:bg-slate-800/60">
@@ -926,6 +977,7 @@ export const DashboardModule: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </div>
         )}
