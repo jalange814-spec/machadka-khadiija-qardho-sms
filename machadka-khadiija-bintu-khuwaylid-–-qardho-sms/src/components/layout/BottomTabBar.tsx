@@ -3,7 +3,7 @@
  * oo furaya menu-ga buuxa. Kaliya telefoonka ayuu u muuqdaa (md:hidden); kombuyuutarku sidiisa ayuu yahay.
  */
 import React from 'react';
-import { Home, Users, CalendarCheck, Wallet, Award, CalendarDays, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { Home, Users, CalendarCheck, Wallet, Award, CalendarDays, type LucideIcon } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { canAccessModule } from '../../utils/rbac';
 
@@ -69,14 +69,6 @@ export const BottomTabBar: React.FC = () => {
             </button>
           );
         })}
-        <button
-          type="button"
-          onClick={() => setIsMobileSidebarOpen(true)}
-          className="flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[#A7D7D1] active:scale-95"
-        >
-          <LayoutGrid className="w-[22px] h-[22px]" />
-          <span className="text-[10.5px] leading-none font-semibold">Kale</span>
-        </button>
       </div>
     </nav>
   );
