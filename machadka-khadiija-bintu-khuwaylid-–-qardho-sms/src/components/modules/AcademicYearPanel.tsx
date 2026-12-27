@@ -6,6 +6,9 @@ import { getSubjectsForClass } from '../../utils/classSubjects';
 import { classResult } from '../../utils/classAverage';
 import { downloadCSV } from '../../utils/exportCsv';
 import {
+  Trash2,
+  Eye,
+  ClipboardList,
   CalendarRange,
   CheckCircle2,
   XCircle,
@@ -82,6 +85,7 @@ const RolloverWizard: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const [overrides, setOverrides] = useState<Record<string, boolean>>({}); // studentId -> dalacsii?
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [resetAttendance, setResetAttendance] = useState(true);
+  const [keepResults, setKeepResults] = useState(true);
   const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -147,7 +151,7 @@ const RolloverWizard: React.FC<{ onDone: () => void }> = ({ onDone }) => {
     try {
       const res = await apiFetch('/api/academic-year/rollover', {
         method: 'POST',
-        body: JSON.stringify({ closingYear: closingYear.trim(), newYear: newYear.trim(), moves, resetAttendance }),
+        body: JSON.stringify({ closingYear: closingYear.trim(), newYear: newYear.trim(), moves, resetAttendance, keepResults }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -349,9 +353,21 @@ const RolloverWizard: React.FC<{ onDone: () => void }> = ({ onDone }) => {
             <b>{totals.up}</b> arday ayaa u dalacaya fasalka xiga; <b>{totals.stay}</b> fasalkooda ayay ku celinayaan.
           </li>
           <li>
-            Sanadka <b>{newYear || '…'}</b> buundooyinku eber ayay ka bilaabanayaan.
+            {keepResults ? (
+              <>
+                Natiijooyinka imtixaannada hadda <b>nidaamka way ku sii jirayaan</b> ilaa aad adigu ka saarto (Maamulka Natiijooyinka).
+              </>
+            ) : (
+              <>
+                Sanadka <b>{newYear || '…'}</b> buundooyinku eber ayay ka bilaabanayaan.
+              </>
+            )}
           </li>
         </ul>
+        <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+          <input type="checkbox" checked={keepResults} onChange={(e) => setKeepResults(e.target.checked)} />
+          Natiijooyinka imtixaannada nidaamka ha ku sii jiraan ilaa aan anigu ka saaro (lagu taliyay)
+        </label>
         <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
           <input type="checkbox" checked={resetAttendance} onChange={(e) => setResetAttendance(e.target.checked)} />
           Xaadirinta sidoo kale eber ka bilow (tii hore waa la kaydinayaa)
@@ -379,13 +395,15 @@ const RolloverWizard: React.FC<{ onDone: () => void }> = ({ onDone }) => {
 
 /* ───────────────────────────── 2. Kaydka sanadaha ───────────────────────────── */
 
-const ArchiveViewer: React.FC<{ index: IndexEntry[]; year: string; setYear?: (y: string) => void; reload: () => void; hideChips?: boolean }> = ({
-  index,
-  year,
-  setYear,
-  reload,
-  hideChips,
-}) => {
+const ArchiveViewer: React.FC<{
+  index: IndexEntry[];
+  year: string;
+  setYear?: (y: string) => void;
+  reload: () => void;
+  hideChips?: boolean;
+  liveData?: YearArchive;
+  focusExamId?: string;
+}> = ({ index, year, setYear, reload, hideChips, liveData, focusExamId }) => {
   const { apiFetch, showToast, currentUser, allClasses } = useApp();
   const [data, setData] = useState<YearArchive | null>(null);
   const [loading, setLoading] = useState(false);
@@ -395,8 +413,26 @@ const ArchiveViewer: React.FC<{ index: IndexEntry[]; year: string; setYear?: (y:
   const [q, setQ] = useState('');
   const [studentId, setStudentId] = useState('');
 
+  const applyData = (a: YearArchive, examFocus?: string) => {
+    setData(a);
+    const used = new Set(a.marks.map((m) => m.examId));
+    const usedList = a.exams.filter((e) => used.has(e.id)).map((e) => e.id);
+    const ids = examFocus && used.has(examFocus) ? [examFocus] : usedList;
+    setExamIds(ids);
+    const idSet = new Set(ids);
+    const subjClass = new Map(a.subjects.map((x) => [x.id, x.classId]));
+    const withMarks = a.classes.filter((c) => a.marks.some((m) => idSet.has(m.examId) && subjClass.get(m.subjectId) === c.id));
+    const withStudents = a.classes.filter((c) => a.studentList.some((s) => s.classId === c.id && s.status === 'Active'));
+    setClassId((cur) => (cur && a.classes.some((c) => c.id === cur) ? cur : withMarks[0]?.id || withStudents[0]?.id || ''));
+  };
+
   useEffect(() => {
-    if (!year) return;
+    if (liveData) applyData(liveData, focusExamId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveData, focusExamId]);
+
+  useEffect(() => {
+    if (!year || liveData) return;
     let cancelled = false;
     setLoading(true);
     setData(null);
@@ -404,12 +440,7 @@ const ArchiveViewer: React.FC<{ index: IndexEntry[]; year: string; setYear?: (y:
       .then((r) => r.json())
       .then((d) => {
         if (cancelled || !d.archive) return;
-        const a = d.archive as YearArchive;
-        setData(a);
-        const withStudents = a.classes.filter((c) => a.studentList.some((s) => s.classId === c.id && s.status === 'Active'));
-        setClassId(withStudents[0]?.id || '');
-        const used = new Set(a.marks.map((m) => m.examId));
-        setExamIds(a.exams.filter((e) => used.has(e.id)).map((e) => e.id));
+        applyData(d.archive as YearArchive);
       })
       .catch(() => showToast('Kaydka lama soo dejin karin.'))
       .finally(() => !cancelled && setLoading(false));
@@ -430,7 +461,9 @@ const ArchiveViewer: React.FC<{ index: IndexEntry[]; year: string; setYear?: (y:
     const subs = getSubjectsForClass(data.subjects, data.classes, classId);
     const subjIds = subs.map((s) => s.id);
     const ids = new Set(examIds);
-    const studs = data.studentList.filter((s) => s.classId === classId && s.status === 'Active');
+    const subjSet = new Set(subjIds);
+    const markedHere = new Set(data.marks.filter((m) => ids.has(m.examId) && subjSet.has(m.subjectId)).map((m) => m.studentId));
+    const studs = data.studentList.filter((s) => (s.classId === classId && s.status === 'Active') || markedHere.has(s.id));
     const rows = studs
       .map((s) => {
         const ms = data.marks.filter((m) => m.studentId === s.id && ids.has(m.examId));
@@ -475,9 +508,11 @@ const ArchiveViewer: React.FC<{ index: IndexEntry[]; year: string; setYear?: (y:
   const student = data?.studentList.find((s) => s.id === studentId);
   const studentCard = useMemo(() => {
     if (!data || !student) return null;
-    const subs = getSubjectsForClass(data.subjects, data.classes, student.classId);
-    const subjIds = subs.map((s) => s.id);
     const ms = data.marks.filter((m) => m.studentId === student.id);
+    // maadooyinka fasalkii imtixaanka la galay (ardaygu hadda fasal kale ayuu joogi karaa)
+    const markClass = data.subjects.find((x) => x.id === ms[0]?.subjectId)?.classId || student.classId;
+    const subs = getSubjectsForClass(data.subjects, data.classes, markClass);
+    const subjIds = subs.map((s) => s.id);
     const examsHere = data.exams.filter((e) => ms.some((m) => m.examId === e.id));
     const byExam = examsHere.map((e) => ({ e, r: classResult(ms.filter((m) => m.examId === e.id), subjIds) }));
     const got = byExam.reduce((a, x) => a + x.r.got, 0);
@@ -515,12 +550,12 @@ const ArchiveViewer: React.FC<{ index: IndexEntry[]; year: string; setYear?: (y:
             {a.year}
           </button>
         ))}
-        {data && (
+        {data && !liveData && (
           <span className="text-slate-500 ml-1">
             La xiray {data.closedAt.slice(0, 10)} · {data.closedBy} · {data.students} arday · {data.promoted} la dalacsiiyay · {data.marks} buundo
           </span>
         )}
-        {data && currentUser?.role === 'Super Admin' && index[0]?.year === data.year && (
+        {data && !liveData && currentUser?.role === 'Super Admin' && index[0]?.year === data.year && (
           <button onClick={undo} className="ml-auto flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-300 text-rose-700 font-semibold">
             <RotateCcw className="w-3.5 h-3.5" /> Dib u celi xiriddan
           </button>
@@ -723,6 +758,214 @@ const ArchiveViewer: React.FC<{ index: IndexEntry[]; year: string; setYear?: (y:
   );
 };
 
+/* ───────────────────────────── 3. Maamulka natiijooyinka (sanadka hadda) ───────────────────────────── */
+
+interface RemovedEntry {
+  examId: string;
+  examTitle: string;
+  academicYear: string;
+  prevStatus: string;
+  marks: number;
+  removedAt: string;
+  removedBy: string;
+}
+
+const ResultsManager: React.FC<{ index: IndexEntry[] }> = ({ index }) => {
+  const { students, allClasses, subjects, exams, marks, settings, apiFetch, showToast, currentUser } = useApp();
+  const isSuper = currentUser?.role === 'Super Admin';
+  const [removed, setRemoved] = useState<RemovedEntry[]>([]);
+  const [focus, setFocus] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState('');
+
+  const loadRemoved = () =>
+    apiFetch('/api/exam-results/removed')
+      .then((r) => (r.ok ? r.json() : { removed: [] }))
+      .then((d) => setRemoved(Array.isArray(d.removed) ? d.removed : []))
+      .catch(() => setRemoved([]));
+  useEffect(() => {
+    loadRemoved();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const stats = useMemo(() => {
+    const m = new Map<string, { n: number; studs: Set<string> }>();
+    marks.forEach((x) => {
+      const cur = m.get(x.examId) || { n: 0, studs: new Set<string>() };
+      cur.n++;
+      cur.studs.add(x.studentId);
+      m.set(x.examId, cur);
+    });
+    return m;
+  }, [marks]);
+  const inSystem = exams.filter((e) => stats.has(e.id));
+  const archivedYears = new Set(index.map((a) => a.year));
+
+  const live = useMemo<YearArchive>(
+    () => ({
+      year: settings.academicYear || '',
+      newYear: '',
+      closedAt: '',
+      closedBy: '',
+      students: 0,
+      promoted: 0,
+      marks: marks.length,
+      exams: inSystem.length,
+      studentList: students
+        .filter((s) => !s.isDeleted)
+        .map((s) => ({
+          id: s.id,
+          rollNumber: s.rollNumber,
+          fullName: s.fullName,
+          arabicName: s.arabicName,
+          gender: s.gender,
+          classId: s.classId,
+          section: s.section,
+          shift: s.shift || 'Subax',
+          status: s.status,
+        })),
+      classes: allClasses,
+      subjects,
+      exams,
+      marks,
+      attendanceSummary: {},
+      attendanceReset: false,
+      moves: [],
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [students, allClasses, subjects, exams, marks, settings.academicYear]
+  );
+
+  const remove = async (examId: string, title: string, n: number) => {
+    if (!window.confirm(`Natiijada "${title}" (${n} buundo) nidaamka ka saar?\n\nArdayda iyo macallimiinta kama muuqan doonto. Waa la kaydinayaa, dib ayaadna u soo celin kartaa.`))
+      return;
+    setBusy(examId);
+    try {
+      const res = await apiFetch(`/api/exam-results/${encodeURIComponent(examId)}/remove`, { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(d.error || 'Lama saari karin.');
+      showToast(`"${title}" nidaamka waa laga saaray (${d.removed} buundo waa kaydsan yihiin).`);
+      setTimeout(() => window.location.reload(), 900);
+    } finally {
+      setBusy('');
+    }
+  };
+  const restore = async (examId: string, title: string) => {
+    setBusy(examId);
+    try {
+      const res = await apiFetch(`/api/exam-results/${encodeURIComponent(examId)}/restore`, { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(d.error || 'Lama soo celin karin.');
+      showToast(`"${title}" dib ayaa loo soo celiyay (${d.restored} buundo).`);
+      setTimeout(() => window.location.reload(), 900);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className={card}>
+        <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2 mb-1">
+          <ClipboardList className="w-4 h-4 text-[#005A51]" /> Maamulka Natiijooyinka
+        </h4>
+        <p className="text-slate-500 mb-3">
+          Natiijada imtixaan kasta nidaamka way ku jirtaa (ardayda, macallimiinta iyo warbixinnada) ilaa aad adigu ka saarto. Wax la saaro waa la
+          kaydiyaa, waana dib loo soo celin karaa.
+        </p>
+        {inSystem.length === 0 ? (
+          <div className="text-slate-500">Imtixaan buundo leh hadda nidaamka kuma jiro.</div>
+        ) : (
+          <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+            <table className="w-full text-left whitespace-nowrap">
+              <thead className="text-[10px] uppercase text-slate-500 bg-slate-50 dark:bg-slate-800/60">
+                <tr>
+                  <th className="py-2 px-3">Imtixaanka</th>
+                  <th className="py-2 px-3">Sanadka</th>
+                  <th className="py-2 px-3 text-center">Arday</th>
+                  <th className="py-2 px-3 text-center">Buundo</th>
+                  <th className="py-2 px-3">Kayd</th>
+                  <th className="py-2 px-3 text-right">Ficil</th>
+                </tr>
+              </thead>
+              <tbody>
+                {inSystem.map((e) => {
+                  const st = stats.get(e.id)!;
+                  const year = e.academicYear || '';
+                  const archived = [...archivedYears].some((y) => year && (year === y || year.startsWith(y)));
+                  return (
+                    <tr key={e.id} className="border-t border-slate-100 dark:border-slate-800">
+                      <td className="py-2 px-3 font-semibold text-slate-800 dark:text-slate-100">{e.title}</td>
+                      <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{year || '—'}</td>
+                      <td className="py-2 px-3 text-center">{st.studs.size}</td>
+                      <td className="py-2 px-3 text-center">{st.n}</td>
+                      <td className="py-2 px-3">
+                        {archived ? <span className="text-emerald-700">✓ Sanadka waa kaydsan</span> : <span className="text-slate-400">—</span>}
+                      </td>
+                      <td className="py-2 px-3 text-right space-x-1.5">
+                        <button
+                          onClick={() => setFocus(e.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Eeg natiijada
+                        </button>
+                        {isSuper && (
+                          <button
+                            disabled={busy === e.id}
+                            onClick={() => remove(e.id, e.title, st.n)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-300 text-rose-700 font-semibold disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Ka saar
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {removed.length > 0 && (
+          <div className="mt-4">
+            <div className="font-semibold text-slate-600 dark:text-slate-300 mb-1.5">La saaray (kaydsan):</div>
+            <div className="space-y-1.5">
+              {removed.map((r) => (
+                <div key={r.examId} className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">{r.examTitle}</span>
+                  <span className="text-slate-500">
+                    {r.academicYear} · {r.marks} buundo · {r.removedAt.slice(0, 10)} · {r.removedBy}
+                  </span>
+                  {isSuper && (
+                    <button
+                      disabled={busy === r.examId}
+                      onClick={() => restore(r.examId, r.examTitle)}
+                      className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-300 text-emerald-700 font-semibold disabled:opacity-40"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Soo celi
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className={card}>
+        <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2 mb-3">
+          <Search className="w-4 h-4 text-[#005A51]" /> Raadi natiijada imtixaanka hadda (fasal ama arday)
+        </h4>
+        {inSystem.length === 0 ? (
+          <div className="text-slate-500">Natiijo la raadiyo ma jirto.</div>
+        ) : (
+          <ArchiveViewer index={[]} year={live.year} reload={() => undefined} hideChips liveData={live} focusExamId={focus} />
+        )}
+      </div>
+    </div>
+  );
+};
+
 /* ───────────────────────────── Guud ───────────────────────────── */
 
 export const AcademicYearPanel: React.FC<{ standalone?: boolean }> = ({ standalone }) => {
@@ -868,6 +1111,8 @@ export const AcademicYearPanel: React.FC<{ standalone?: boolean }> = ({ standalo
           <RolloverWizard onDone={load} />
         </div>
       )}
+
+      {isCurrent && <ResultsManager index={index} />}
 
       {!isCurrent && (
         <div className={card}>

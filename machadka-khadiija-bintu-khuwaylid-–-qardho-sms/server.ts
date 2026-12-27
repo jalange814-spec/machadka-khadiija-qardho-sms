@@ -3319,6 +3319,8 @@ app.post('/api/academic-year/rollover', requireAuth, requireRoles(YEAR_ROLES, 'S
   const closingYear = typeof body.closingYear === 'string' ? body.closingYear.trim() : '';
   const newYear = typeof body.newYear === 'string' ? body.newYear.trim() : '';
   const resetAttendance = body.resetAttendance !== false;
+  // Natiijooyinka hadda nidaamka ayay ku sii jiraan ilaa Super Admin-ku ka saaro (default)
+  const keepResults = body.keepResults !== false;
   const rawMoves: { studentId?: unknown; toClassId?: unknown }[] = Array.isArray(body.moves) ? body.moves : [];
   if (!closingYear || !newYear || closingYear === newYear) {
     res.status(400).json({ error: 'Qor sanadka la xirayo iyo sanadka cusub (kala duwan).' });
@@ -3406,8 +3408,10 @@ app.post('/api/academic-year/rollover', requireAuth, requireRoles(YEAR_ROLES, 'S
       classes.map((c) => ({ ...c, academicYear: newYear, ...(targetIds.has(c.id) ? { isActive: true } : {}) }))
     );
     // 4) Imtixaannadii sanadka waa la xiray; natiijooyinku eber ayay ka bilaabanayaan
-    await setKv('exams', exams.map((e) => (e.status === 'Archived' ? e : { ...e, status: 'Archived' as const })));
-    await setKv('marks', []);
+    if (!keepResults) {
+      await setKv('exams', exams.map((e) => (e.status === 'Archived' ? e : { ...e, status: 'Archived' as const })));
+      await setKv('marks', []);
+    }
     if (resetAttendance) await setKv('attendance', []);
     await setKv('settings', { ...settings, academicYear: newYear });
   });
@@ -3420,7 +3424,7 @@ app.post('/api/academic-year/rollover', requireAuth, requireRoles(YEAR_ROLES, 'S
     module: 'Sanad Dugsiyeed',
     resource: `year:${closingYear}`,
     status: 'Success',
-    details: `Sanadka ${closingYear} waa la xiray (kayd: ${marks.length} buundo, ${entry.exams} imtixaan). ${moves.length} arday ayaa loo dalacsiiyay. Sanadka cusub: ${newYear}.`,
+    details: `Sanadka ${closingYear} waa la xiray (kayd: ${marks.length} buundo, ${entry.exams} imtixaan). ${moves.length} arday ayaa loo dalacsiiyay. Sanadka cusub: ${newYear}.${keepResults ? ' Natiijooyinku nidaamka way ku sii jiraan.' : ''}`,
     ipAddress: getClientIp(req),
   });
   res.json({ ok: true, archive: entry });
@@ -3478,6 +3482,107 @@ app.post('/api/year-archives/:year/undo', requireAuth, requireRoles(['Super Admi
     ipAddress: getClientIp(req),
   });
   res.json({ ok: true });
+});
+
+
+// ─── Natiijooyinka imtixaan: ka saar nidaamka / soo celi (Super Admin) ─────────────────────
+interface RemovedResultsEntry {
+  examId: string;
+  examTitle: string;
+  academicYear: string;
+  prevStatus: string;
+  marks: number;
+  removedAt: string;
+  removedBy: string;
+}
+const REMOVED_INDEX = 'removedResultsIndex';
+const removedKey = (examId: string) => `removedResults:${examId}`;
+
+app.get('/api/exam-results/removed', requireAuth, requireRoles(YEAR_VIEW_ROLES, 'Sanad Dugsiyeed'), async (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ removed: await getKv<RemovedResultsEntry[]>(REMOVED_INDEX, []) });
+});
+
+app.post('/api/exam-results/:examId/remove', requireAuth, requireRoles(['Super Admin'], 'Sanad Dugsiyeed'), async (req: AuthenticatedRequest, res: Response) => {
+  const actor = req.authUser!;
+  const examId = String(req.params.examId);
+  const [exams, marks, index] = await Promise.all([
+    getKv<Examination[]>('exams', []),
+    getKv<ExamMark[]>('marks', []),
+    getKv<RemovedResultsEntry[]>(REMOVED_INDEX, []),
+  ]);
+  const exam = exams.find((e) => e.id === examId);
+  if (!exam) {
+    res.status(404).json({ error: 'Imtixaankan lama helin.' });
+    return;
+  }
+  const mine = marks.filter((m) => m.examId === examId);
+  const entry: RemovedResultsEntry = {
+    examId,
+    examTitle: exam.title,
+    academicYear: exam.academicYear || '',
+    prevStatus: exam.status,
+    marks: mine.length,
+    removedAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+    removedBy: actor.fullName || actor.username,
+  };
+  await db.transaction(async () => {
+    const prev = await getKv<ExamMark[]>(removedKey(examId), []);
+    const ids = new Set(mine.map((m) => m.id));
+    await setKv(removedKey(examId), [...prev.filter((m) => !ids.has(m.id)), ...mine]);
+    await setKv(REMOVED_INDEX, [entry, ...index.filter((x) => x.examId !== examId)]);
+    await setKv('marks', marks.filter((m) => m.examId !== examId));
+    await setKv('exams', exams.map((e) => (e.id === examId ? { ...e, status: 'Archived' as const } : e)));
+  });
+  await insertAuditLog({
+    username: actor.username,
+    user: `${actor.fullName} (${actor.username})`,
+    role: actor.role,
+    action: 'UPDATE',
+    module: 'Sanad Dugsiyeed',
+    resource: `exam:${examId}`,
+    status: 'Success',
+    details: `Natiijada "${exam.title}" (${mine.length} buundo) nidaamka waa laga saaray (waa la kaydiyay, dib ayaa loo soo celin karaa).`,
+    ipAddress: getClientIp(req),
+  });
+  res.json({ ok: true, removed: mine.length });
+});
+
+app.post('/api/exam-results/:examId/restore', requireAuth, requireRoles(['Super Admin'], 'Sanad Dugsiyeed'), async (req: AuthenticatedRequest, res: Response) => {
+  const actor = req.authUser!;
+  const examId = String(req.params.examId);
+  const [exams, marks, index, saved] = await Promise.all([
+    getKv<Examination[]>('exams', []),
+    getKv<ExamMark[]>('marks', []),
+    getKv<RemovedResultsEntry[]>(REMOVED_INDEX, []),
+    getKv<ExamMark[]>(removedKey(examId), []),
+  ]);
+  const entry = index.find((x) => x.examId === examId);
+  if (!entry) {
+    res.status(404).json({ error: 'Natiijadan kayd looma hayo.' });
+    return;
+  }
+  await db.transaction(async () => {
+    const ids = new Set(marks.map((m) => m.id));
+    await setKv('marks', [...marks, ...saved.filter((m) => !ids.has(m.id))]);
+    await setKv(
+      'exams',
+      exams.map((e) => (e.id === examId ? { ...e, status: (entry.prevStatus as Examination['status']) || 'Published' } : e))
+    );
+    await setKv(REMOVED_INDEX, index.filter((x) => x.examId !== examId));
+    await db.prepare('DELETE FROM kv_store WHERE key = ?').run(removedKey(examId));
+  });
+  await insertAuditLog({
+    username: actor.username,
+    user: `${actor.fullName} (${actor.username})`,
+    role: actor.role,
+    action: 'UPDATE',
+    module: 'Sanad Dugsiyeed',
+    resource: `exam:${examId}`,
+    status: 'Success',
+    details: `Natiijada "${entry.examTitle}" (${saved.length} buundo) nidaamka dib ayaa loogu soo celiyay.`,
+    ipAddress: getClientIp(req),
+  });
+  res.json({ ok: true, restored: saved.length });
 });
 
 // Live ticket updates (Neon Realtime). Returns a short-lived sealed query that
