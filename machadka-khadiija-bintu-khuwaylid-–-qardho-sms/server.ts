@@ -42,6 +42,9 @@ import {
   calculateSixYearExpiry,
   generateMachadStudentUsername,
 } from './src/utils/experience.ts';
+import { classResult } from './src/utils/classAverage.ts';
+import { getSubjectsForClass } from './src/utils/classSubjects.ts';
+import { makeSittingClass } from './src/utils/resultClass.ts';
 import type {
   UserRole,
   UserAccount,
@@ -873,12 +876,19 @@ app.put('/api/me/photo', requireAuth, async (req: AuthenticatedRequest, res: Res
 // Liiska sharafta: 10-ka arday ee ugu sarreeya machadka.
 app.get('/api/honor-roll', requireAuth, async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const [classes, subjects, exams, marks] = await Promise.all([
+    const [classes, subjects, allExams, allMarks, examYears] = await Promise.all([
       getKv<SchoolClass[]>('classes', []),
       getKv<Subject[]>('subjects', []),
       getKv<Examination[]>('exams', []),
       getKv<ExamMark[]>('marks', []),
+      readExamYears(),
     ]);
+    // Sanadka hadda; haddii weli natiijo cusub la'dahay, sanadkii ugu dambeeyay ee la xiray.
+    const hasCurrent = allMarks.some((m) => !examYears[m.examId]);
+    const lastYear = hasCurrent ? undefined : (await readYearIndex()).find((a) => allMarks.some((m) => examYears[m.examId] === a.year))?.year;
+    const exams = allExams.filter((e) => examYears[e.id] === lastYear);
+    const examSet = new Set(exams.map((e) => e.id));
+    const marks = allMarks.filter((m) => examSet.has(m.examId));
     // Bille + Kal-ka dambe: dhammaan imtixaannada (Draft-ka EXAM-02 sidoo kale), sida posterka.
     const published = new Set(exams.map((e) => e.id));
     const rows = (await db
@@ -890,7 +900,11 @@ app.get('/api/honor-roll', requireAuth, async (_req: AuthenticatedRequest, res: 
       subjCount.set(s.classId, (subjCount.get(s.classId) || 0) + 1);
       subjClass.set(s.id, s.classId);
     }
-    const classOf = new Map(rows.map((r) => [r.id, r.classId] as const));
+    // Fasalkii imtixaanka lagu galay (ardayga la dalacsiiyay fasalkiisa hadda waa mid kale)
+    const sitting = makeSittingClass(subjects, classes);
+    const marksOf = new Map<string, ExamMark[]>();
+    for (const m of marks) marksOf.set(m.studentId, [...(marksOf.get(m.studentId) || []), m]);
+    const classOf = new Map(rows.map((r) => [r.id, sitting(marksOf.get(r.id) || [], r.classId)] as const));
     // Maado kasta: bille + kal-ka dambe (ugu badnaan 100). Maadooyinka aan fasalka ka mid ahayn lama tiriyo.
     const perSubject = new Map<string, number>();
     for (const m of marks) {
@@ -906,17 +920,18 @@ app.get('/api/honor-roll', requireAuth, async (_req: AuthenticatedRequest, res: 
       totals.set(sid, (totals.get(sid) || 0) + Math.min(100, v));
     }
     const list = rows
-      .filter((r) => totals.has(r.id) && (subjCount.get(r.classId) || 0) > 0)
+      .filter((r) => totals.has(r.id) && (subjCount.get(classOf.get(r.id)!) || 0) > 0)
       .map((r) => {
-        const cls = classes.find((c) => c.id === r.classId);
-        const pct = (totals.get(r.id)! / ((subjCount.get(r.classId) || 1) * 100)) * 100;
+        const cid = classOf.get(r.id)!;
+        const cls = classes.find((c) => c.id === cid);
+        const pct = (totals.get(r.id)! / ((subjCount.get(cid) || 1) * 100)) * 100;
         return {
           studentId: r.id,
           fullName: r.fullName,
           arabicName: r.arabicName,
           gender: r.gender,
           className: cls?.name || '',
-          shift: r.shift || cls?.shift || '',
+          shift: (cid === r.classId ? r.shift : cls?.shift) || cls?.shift || '',
           percentage: Math.round(pct * 10) / 10,
         };
       })
@@ -957,6 +972,7 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
     announcements,
     tickets,
     rbacPolicies,
+    examYears,
   ] = await Promise.all([
     getKv<SchoolSettings>('settings', {} as SchoolSettings),
     getKv<SchoolClass[]>('classes', []),
@@ -977,6 +993,7 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
     getKv<Announcement[]>('announcements', []),
     getKv<SupportTicket[]>('tickets', []),
     getKv<RbacPermissionPolicy[]>('rbacPolicies', DEFAULT_RBAC_POLICIES),
+    readExamYears(),
   ]);
 
   if (user.role === 'Student' || user.role === 'Parent') {
@@ -1014,6 +1031,7 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
 
     res.json({
       user,
+      examYears,
       settings,
       classes,
       subjects,
@@ -1097,6 +1115,7 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
 
     res.json({
       user,
+      examYears,
       settings,
       classes: scopedClasses,
       subjects: scopedSubjects,
@@ -1138,6 +1157,7 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
   if (user.role === 'Institute') {
     res.json({
       user,
+      examYears,
       settings,
       classes,
       subjects,
@@ -1210,6 +1230,7 @@ app.get('/api/bootstrap', requireAuth, async (req: AuthenticatedRequest, res: Re
 
   res.json({
     user,
+    examYears,
     settings,
     classes,
     subjects,
@@ -3278,8 +3299,10 @@ interface YearArchiveIndexEntry {
   promoted: number;
   marks: number;
   exams: number;
+  /** Imtixaannada natiijadoodu sanadkan ku kaydsan tahay */
+  examIds?: string[];
 }
-interface YearArchive extends YearArchiveIndexEntry {
+interface YearArchive extends Omit<YearArchiveIndexEntry, 'marks' | 'exams'> {
   studentList: YearArchiveStudent[];
   classes: SchoolClass[];
   subjects: Subject[];
@@ -3294,13 +3317,55 @@ interface YearArchive extends YearArchiveIndexEntry {
   previousClassYears: Record<string, string>;
 }
 
+interface RemovedResultsEntry {
+  examId: string;
+  examTitle: string;
+  academicYear: string;
+  prevStatus: string;
+  marks: number;
+  removedAt: string;
+  removedBy: string;
+}
+const REMOVED_INDEX = 'removedResultsIndex';
+const removedKey = (examId: string) => `removedResults:${examId}`;
+
 const YEAR_ARCHIVE_INDEX = 'yearArchiveIndex';
 const yearArchiveKey = (year: string) => `yearArchive:${year}`;
 const YEAR_ROLES: UserRole[] = ['Super Admin', 'Administrator'];
 const YEAR_VIEW_ROLES: UserRole[] = ['Super Admin', 'Administrator', 'Academic Manager'];
 
+/** Tusmada kaydka; kaydadkii hore ee aan `examIds` lahayn hal mar ayaa laga buuxinayaa. */
+async function readYearIndex(): Promise<YearArchiveIndexEntry[]> {
+  const index = await getKv<YearArchiveIndexEntry[]>(YEAR_ARCHIVE_INDEX, []);
+  if (index.every((a) => Array.isArray(a.examIds))) return index;
+  const filled: YearArchiveIndexEntry[] = [];
+  for (const a of index) {
+    if (Array.isArray(a.examIds)) {
+      filled.push(a);
+      continue;
+    }
+    const archive = await getKv<YearArchive | null>(yearArchiveKey(a.year), null);
+    filled.push({ ...a, examIds: [...new Set((archive?.marks || []).map((m) => m.examId))] });
+  }
+  await setKv(YEAR_ARCHIVE_INDEX, filled);
+  return filled;
+}
+
+/** examId -> sanadkii la xiray ee uu ka tirsan yahay (imtixaannada sanadka hadda kuma jiraan). */
+async function readExamYears(): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const a of await readYearIndex()) for (const id of a.examIds || []) out[id] ||= a.year;
+  return out;
+}
+
 app.get('/api/year-archives', requireAuth, requireRoles(YEAR_VIEW_ROLES, 'Sanad Dugsiyeed'), async (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ archives: await getKv<YearArchiveIndexEntry[]>(YEAR_ARCHIVE_INDEX, []) });
+  const [index, marks] = await Promise.all([readYearIndex(), getKv<ExamMark[]>('marks', [])]);
+  res.json({
+    archives: index.map((a) => {
+      const ids = new Set(a.examIds || []);
+      return { ...a, liveMarks: marks.filter((m) => ids.has(m.examId)).length };
+    }),
+  });
 });
 
 app.get('/api/year-archives/:year', requireAuth, requireRoles(YEAR_VIEW_ROLES, 'Sanad Dugsiyeed'), async (req: AuthenticatedRequest, res: Response) => {
@@ -3326,20 +3391,29 @@ app.post('/api/academic-year/rollover', requireAuth, requireRoles(YEAR_ROLES, 'S
     res.status(400).json({ error: 'Qor sanadka la xirayo iyo sanadka cusub (kala duwan).' });
     return;
   }
-  const index = await getKv<YearArchiveIndexEntry[]>(YEAR_ARCHIVE_INDEX, []);
+  const index = await readYearIndex();
   if (index.some((a) => a.year === closingYear) || (await getKv<unknown>(yearArchiveKey(closingYear), null))) {
     res.status(409).json({ error: `Sanadka ${closingYear} horay ayaa loo xiray oo waa kaydsan yahay.` });
     return;
   }
 
-  const [classes, subjects, exams, marks, attendance, settings] = await Promise.all([
+  const [classes, subjects, exams, liveMarks, attendance, settings, removedIndex] = await Promise.all([
     getKv<SchoolClass[]>('classes', []),
     getKv<Subject[]>('subjects', []),
     getKv<Examination[]>('exams', []),
     getKv<ExamMark[]>('marks', []),
     getKv<AttendanceRecord[]>('attendance', []),
     getKv<SchoolSettings>('settings', {} as SchoolSettings),
+    getKv<RemovedResultsEntry[]>(REMOVED_INDEX, []),
   ]);
+  // Kaydka sanadkan: natiijooyinka aan sanad hore ku kaydsanayn, oo ay ku jiraan kuwii Super Admin-ku nidaamka ka saaray.
+  const archivedExams = new Set(index.flatMap((a) => a.examIds || []));
+  const marks = liveMarks.filter((m) => !archivedExams.has(m.examId));
+  for (const r of removedIndex) {
+    if (archivedExams.has(r.examId)) continue;
+    const have = new Set(marks.map((m) => m.id));
+    marks.push(...(await getKv<ExamMark[]>(removedKey(r.examId), [])).filter((m) => !have.has(m.id)));
+  }
   const rows = (await db
     .prepare('SELECT id, rollNumber, fullName, arabicName, gender, classId, section, shift, status FROM students WHERE isDeleted = 0')
     .all()) as unknown as YearArchiveStudent[];
@@ -3373,7 +3447,8 @@ app.post('/api/academic-year/rollover', requireAuth, requireRoles(YEAR_ROLES, 'S
     students: rows.filter((r) => r.status === 'Active').length,
     promoted: moves.length,
     marks: marks.length,
-    exams: exams.filter((e) => e.status !== 'Archived').length,
+    exams: new Set(marks.map((m) => m.examId)).size,
+    examIds: [...new Set(marks.map((m) => m.examId))],
   };
   const archive: YearArchive = {
     ...entry,
@@ -3434,7 +3509,7 @@ app.post('/api/academic-year/rollover', requireAuth, requireRoles(YEAR_ROLES, 'S
 app.post('/api/year-archives/:year/undo', requireAuth, requireRoles(['Super Admin'], 'Sanad Dugsiyeed'), async (req: AuthenticatedRequest, res: Response) => {
   const actor = req.authUser!;
   const year = String(req.params.year);
-  const index = await getKv<YearArchiveIndexEntry[]>(YEAR_ARCHIVE_INDEX, []);
+  const index = await readYearIndex();
   if (!index.length || index[0].year !== year) {
     res.status(400).json({ error: 'Kaliya sanad-xiriddii u dambeysay ayaa dib loo celin karaa.' });
     return;
@@ -3486,17 +3561,6 @@ app.post('/api/year-archives/:year/undo', requireAuth, requireRoles(['Super Admi
 
 
 // ─── Natiijooyinka imtixaan: ka saar nidaamka / soo celi (Super Admin) ─────────────────────
-interface RemovedResultsEntry {
-  examId: string;
-  examTitle: string;
-  academicYear: string;
-  prevStatus: string;
-  marks: number;
-  removedAt: string;
-  removedBy: string;
-}
-const REMOVED_INDEX = 'removedResultsIndex';
-const removedKey = (examId: string) => `removedResults:${examId}`;
 
 app.get('/api/exam-results/removed', requireAuth, requireRoles(YEAR_VIEW_ROLES, 'Sanad Dugsiyeed'), async (_req: AuthenticatedRequest, res: Response) => {
   res.json({ removed: await getKv<RemovedResultsEntry[]>(REMOVED_INDEX, []) });
@@ -3583,6 +3647,213 @@ app.post('/api/exam-results/:examId/restore', requireAuth, requireRoles(['Super 
     ipAddress: getClientIp(req),
   });
   res.json({ ok: true, restored: saved.length });
+});
+
+
+/** Natiijada sanad la xiray dib ugu soo celi nidaamka (dalacsiinta ardayda lama taabanayo). */
+app.post('/api/year-archives/:year/restore-results', requireAuth, requireRoles(['Super Admin'], 'Sanad Dugsiyeed'), async (req: AuthenticatedRequest, res: Response) => {
+  const actor = req.authUser!;
+  const year = String(req.params.year);
+  const archive = await getKv<YearArchive | null>(yearArchiveKey(year), null);
+  if (!archive) {
+    res.status(404).json({ error: 'Kaydka sanadkan lama helin.' });
+    return;
+  }
+  const [exams, marks, removedIndex] = await Promise.all([
+    getKv<Examination[]>('exams', []),
+    getKv<ExamMark[]>('marks', []),
+    getKv<RemovedResultsEntry[]>(REMOVED_INDEX, []),
+  ]);
+  const examIds = new Set(archive.marks.map((m) => m.examId));
+  const removedHere = removedIndex.filter((r) => examIds.has(r.examId));
+  const markKey = (m: ExamMark) => `${m.examId}|${m.studentId}|${m.subjectId}`;
+  const next = new Map<string, ExamMark>();
+  // Mudnaanta: buundada nidaamka hadda ku jirta > tii la saaray > tii kaydka
+  for (const m of archive.marks) next.set(markKey(m), m);
+  for (const r of removedHere) for (const m of await getKv<ExamMark[]>(removedKey(r.examId), [])) next.set(markKey(m), m);
+  for (const m of marks) next.delete(markKey(m));
+  const added = [...next.values()];
+  const oldExam = new Map(archive.exams.map((e) => [e.id, e] as const));
+  const removedStatus = new Map(removedHere.map((r) => [r.examId, r.prevStatus as Examination['status']] as const));
+  const have = new Set(exams.map((e) => e.id));
+
+  await db.transaction(async () => {
+    await setKv('marks', [...marks, ...added]);
+    await setKv('exams', [
+      ...exams.map((e) => {
+        if (!examIds.has(e.id) || e.status !== 'Archived') return e;
+        const before = removedStatus.get(e.id) || oldExam.get(e.id)?.status;
+        return { ...e, status: before && before !== 'Archived' ? before : ('Published' as const) };
+      }),
+      ...archive.exams.filter((e) => examIds.has(e.id) && !have.has(e.id)),
+    ]);
+    if (removedHere.length) {
+      await setKv(REMOVED_INDEX, removedIndex.filter((r) => !examIds.has(r.examId)));
+      for (const r of removedHere) await db.prepare('DELETE FROM kv_store WHERE key = ?').run(removedKey(r.examId));
+    }
+  });
+  await insertAuditLog({
+    username: actor.username,
+    user: `${actor.fullName} (${actor.username})`,
+    role: actor.role,
+    action: 'UPDATE',
+    module: 'Sanad Dugsiyeed',
+    resource: `year:${year}`,
+    status: 'Success',
+    details: `Natiijada sanadka ${year} (${added.length} buundo) nidaamka dib ayaa loogu soo celiyay. Dalacsiinta ardayda lama taaban.`,
+    ipAddress: getClientIp(req),
+  });
+  res.json({ ok: true, restored: added.length });
+});
+
+// ─── Natiijooyinka qof kasta: sanadka hadda + sanadihii hore, xitaa ardaydii dugsiga ka tagtay ──────
+interface ResultPeriod {
+  year: string;
+  current: boolean;
+  classes: SchoolClass[];
+  subjects: Subject[];
+  exams: Examination[];
+  marks: ExamMark[];
+  studentClass: Map<string, string>;
+  names: Map<string, { fullName: string; arabicName: string }>;
+  moves: Map<string, string>;
+  attendance: YearArchive['attendanceSummary'];
+}
+
+async function readResultPeriods(): Promise<ResultPeriod[]> {
+  const index = await readYearIndex();
+  const [classes, subjects, exams, live, settings, removedIndex] = await Promise.all([
+    getKv<SchoolClass[]>('classes', []),
+    getKv<Subject[]>('subjects', []),
+    getKv<Examination[]>('exams', []),
+    getKv<ExamMark[]>('marks', []),
+    getKv<SchoolSettings>('settings', {} as SchoolSettings),
+    getKv<RemovedResultsEntry[]>(REMOVED_INDEX, []),
+  ]);
+  const archivedExams = new Set(index.flatMap((a) => a.examIds || []));
+  const marks = live.filter((m) => !archivedExams.has(m.examId));
+  for (const r of removedIndex) {
+    if (!archivedExams.has(r.examId)) marks.push(...(await getKv<ExamMark[]>(removedKey(r.examId), [])));
+  }
+  const periods: ResultPeriod[] = [
+    {
+      year: settings.academicYear || 'Hadda',
+      current: true,
+      classes,
+      subjects,
+      exams,
+      marks,
+      studentClass: new Map(),
+      names: new Map(),
+      moves: new Map(),
+      attendance: {},
+    },
+  ];
+  for (const a of index) {
+    const ar = await getKv<YearArchive | null>(yearArchiveKey(a.year), null);
+    if (!ar) continue;
+    // Buundo la saxay sanadka kadib (nidaamka ku jirta) ayaa ka mudan tii kaydka
+    const own = new Set(a.examIds || []);
+    const key = (m: ExamMark) => `${m.examId}|${m.studentId}|${m.subjectId}`;
+    const merged = new Map(ar.marks.map((m) => [key(m), m] as const));
+    for (const m of live) if (own.has(m.examId)) merged.set(key(m), m);
+    periods.push({
+      year: ar.year,
+      current: false,
+      classes: ar.classes,
+      subjects: ar.subjects,
+      exams: ar.exams,
+      marks: [...merged.values()],
+      studentClass: new Map(ar.studentList.map((s) => [s.id, s.classId] as const)),
+      names: new Map(ar.studentList.map((s) => [s.id, { fullName: s.fullName, arabicName: s.arabicName }] as const)),
+      moves: new Map(ar.moves.map((m) => [m.studentId, m.toClassId] as const)),
+      attendance: ar.attendanceSummary || {},
+    });
+  }
+  return periods;
+}
+
+const readAllStudentRows = async () =>
+  (await db
+    .prepare('SELECT id, rollNumber, fullName, arabicName, classId, status, isDeleted FROM students ORDER BY fullName ASC')
+    .all()) as unknown as Pick<DbStudentRow, 'id' | 'rollNumber' | 'fullName' | 'arabicName' | 'classId' | 'status' | 'isDeleted'>[];
+
+app.get('/api/exam-results/people', requireAuth, requireRoles(YEAR_VIEW_ROLES, 'Natiijooyinka'), async (_req: AuthenticatedRequest, res: Response) => {
+  const [periods, rows] = await Promise.all([readResultPeriods(), readAllStudentRows()]);
+  const classes = periods[0].classes;
+  const years = new Map<string, Set<string>>();
+  for (const p of periods) {
+    for (const m of p.marks) {
+      if (!years.has(m.studentId)) years.set(m.studentId, new Set());
+      years.get(m.studentId)!.add(p.year);
+    }
+  }
+  const known = new Set(rows.map((r) => r.id));
+  const people = rows
+    .filter((r) => !r.isDeleted || years.has(r.id))
+    .map((r) => ({
+      id: r.id,
+      fullName: r.fullName,
+      arabicName: r.arabicName,
+      status: r.isDeleted ? 'Deleted' : r.status,
+      classId: r.classId,
+      className: classes.find((c) => c.id === r.classId)?.name || '',
+      years: [...(years.get(r.id) || [])],
+    }));
+  // Arday gebi ahaanba laga tirtiray liiska laakiin natiijo leh
+  for (const [id, ys] of years) {
+    if (known.has(id)) continue;
+    const n = periods.map((p) => p.names.get(id)).find(Boolean);
+    people.push({ id, fullName: n?.fullName || `Arday la tirtiray (${id})`, arabicName: n?.arabicName || '', status: 'Deleted', classId: '', className: '', years: [...ys] });
+  }
+  res.json({ people, years: periods.filter((p) => p.marks.length > 0 || p.current).map((p) => p.year) });
+});
+
+app.get('/api/exam-results/people/:id', requireAuth, requireRoles(YEAR_VIEW_ROLES, 'Natiijooyinka'), async (req: AuthenticatedRequest, res: Response) => {
+  const id = String(req.params.id);
+  const [periods, rows] = await Promise.all([readResultPeriods(), readAllStudentRows()]);
+  const row = rows.find((r) => r.id === id);
+  const label = (list: SchoolClass[], cid: string) => {
+    const c = list.find((x) => x.id === cid) || periods[0].classes.find((x) => x.id === cid);
+    return c ? `${c.name} · ${c.shift || 'Subax'}` : '';
+  };
+  const results = periods
+    .map((p) => {
+      const ms = p.marks.filter((m) => m.studentId === id);
+      if (ms.length === 0) return null;
+      const cid = makeSittingClass(p.subjects, p.classes)(ms, p.studentClass.get(id) || row?.classId || '');
+      let subs = getSubjectsForClass(p.subjects, p.classes, cid, { includeUnassigned: false });
+      if (!subs.some((s) => ms.some((m) => m.subjectId === s.id))) {
+        const used = new Set(ms.map((m) => m.subjectId));
+        subs = p.subjects.filter((s) => used.has(s.id));
+      }
+      const subIds = subs.map((s) => s.id);
+      const exams = p.exams.filter((e) => ms.some((m) => m.examId === e.id));
+      const perExam = exams.map((e) => ({ e, r: classResult(ms.filter((m) => m.examId === e.id), subIds) }));
+      const got = perExam.reduce((a, x) => a + x.r.got, 0);
+      const max = perExam.reduce((a, x) => a + x.r.max, 0);
+      return {
+        year: p.year,
+        current: p.current,
+        className: label(p.classes, cid),
+        toClass: p.moves.has(id) ? label(p.classes, p.moves.get(id)!) : '',
+        exams: perExam.map((x) => ({ id: x.e.id, title: x.e.title, got: x.r.got, max: x.r.max, pct: x.r.pct })),
+        subjects: subs.map((s) => ({
+          id: s.id,
+          name: s.nameArabic || s.nameSomali,
+          marks: exams.map((e) => {
+            const m = ms.find((y) => y.examId === e.id && y.subjectId === s.id);
+            return m ? { got: Number(m.marksObtained) || 0, max: Number(m.maxMarks) || 0 } : null;
+          }),
+        })),
+        got: Math.round(got * 10) / 10,
+        max: Math.round(max * 10) / 10,
+        pct: max > 0 ? (got / max) * 100 : 0,
+        attendance: p.attendance[id] || null,
+      };
+    })
+    .filter(Boolean);
+  res.json({ results });
 });
 
 // Live ticket updates (Neon Realtime). Returns a short-lived sealed query that

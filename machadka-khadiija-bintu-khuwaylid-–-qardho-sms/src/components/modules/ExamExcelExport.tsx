@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { getSubjectsForClass } from '../../utils/classSubjects';
+import { studentsForResults } from '../../utils/resultClass';
 import { somaliNameToArabic } from '../../utils/somaliToArabic';
 import { Examination, ExamMark, SchoolClass, SchoolSettings, Student, Subject } from '../../types';
 
@@ -18,6 +19,8 @@ interface Args {
   exams: Examination[];
   marks: ExamMark[];
   settings?: Partial<SchoolSettings>;
+  /** Sanad la xiray: kaliya ardayda buundo leh */
+  onlyWithMarks?: boolean;
 }
 
 /** التقدير: 49% iyo ka hooseeya waa راسب */
@@ -26,10 +29,10 @@ export const arabicGrade = (p: number) =>
 
 const SHIFT_AR: Record<string, string> = { Subax: 'الصباحي', Galab: 'المسائي', Habeen: 'الليلي' };
 
-export function exportClassResultsExcel({ classId, examIds, classes, subjects, students, exams, marks, settings }: Args): number {
+export function exportClassResultsExcel({ classId, examIds, classes, subjects, students, exams, marks, settings, onlyWithMarks }: Args): number {
   const cls = classes.find((c) => c.id === classId);
   const ids = new Set(examIds);
-  const studs = students.filter((s) => s.classId === classId && s.status === 'Active');
+  const studs = studentsForResults({ students: students.filter((s) => s.status === 'Active'), marks, subjects, classes, classId, examIds, onlyWithMarks });
   const studIds = new Set(studs.map((s) => s.id));
   // Maadooyinka fasalka ee dhibco leh oo keliya (tiirarka bannaan waa la saaray)
   const withMarks = new Set(marks.filter((m) => ids.has(m.examId) && studIds.has(m.studentId)).map((m) => m.subjectId));

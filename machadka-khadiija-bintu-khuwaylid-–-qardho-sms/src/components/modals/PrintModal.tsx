@@ -13,6 +13,7 @@ import {
   generateMachadStudentUsername,
 } from '../../context/AppContext';
 import { Printer, X, Download, ShieldCheck, Award, Edit, Trash2, RotateCcw, Save, Calendar, Clock } from 'lucide-react';
+import { makeSittingClass } from '../../utils/resultClass';
 import { classResult } from '../../utils/classAverage';
 
 export const PrintModal: React.FC = () => {
@@ -22,6 +23,7 @@ export const PrintModal: React.FC = () => {
     settings,
     classes,
     subjects,
+    examYears,
     students,
     updateStudent,
     deleteStudent,
@@ -227,6 +229,13 @@ export const PrintModal: React.FC = () => {
   const student = liveStudent;
 
   const currentClass = classes.find((c) => c.id === (student?.classId || classId));
+  // Fasalkii imtixaanka lagu galay (ardayga la dalacsiiyay fasalkiisa hadda waa mid kale)
+  const resultClassId = student ? makeSittingClass(subjects, classes)(marks || [], student.classId) : classId;
+  const movedSince = !!student && resultClassId !== student.classId;
+  const resultClass = movedSince ? classes.find((c) => c.id === resultClassId) : currentClass;
+  const resultSection = movedSince ? resultClass?.section : student?.section;
+  const resultShift = (movedSince ? resultClass?.shift : student?.shift) || resultClass?.shift || 'Subax';
+  const resultYearLabel = (exam && examYears[exam.id.split('+')[0]]) || settings.academicYear;
   const idIssueDate = student ? student.idCardIssueDate || student.admissionDate : '';
   const idExpiryDate = student ? student.idCardExpiryDate || calculateSixYearExpiry(idIssueDate) : '';
   const isIdCardDeleted = student?.idCardStatus === 'Deleted';
@@ -882,11 +891,11 @@ export const PrintModal: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-slate-400 text-[10px] block">Fasalka:</span>
-                    <span className="font-semibold text-slate-800">{currentClass?.name} ({student.section}) · {student.shift || currentClass?.shift || 'Subax'}</span>
+                    <span className="font-semibold text-slate-800">{resultClass?.name} ({resultSection}) · {resultShift}</span>
                   </div>
                   <div>
                     <span className="text-slate-400 text-[10px] block">Sanadka:</span>
-                    <span className="font-semibold text-slate-800">{settings.academicYear}</span>
+                    <span className="font-semibold text-slate-800">{resultYearLabel}</span>
                   </div>
                 </div>
 
@@ -953,16 +962,16 @@ export const PrintModal: React.FC = () => {
                       <tr className="bg-teal-50/60 font-bold">
                         <td className="border border-slate-200 px-3 py-2">Isugeyn (Total / Average):</td>
                         <td className="border border-slate-200 px-3 py-2 text-center font-mono-numbers">
-                          {classResult(marks, subjects.filter((x) => x.classId === student?.classId).map((x) => x.id)).max}
+                          {classResult(marks, subjects.filter((x) => x.classId === resultClassId).map((x) => x.id)).max}
                         </td>
                         <td className="border border-slate-200 px-3 py-2 text-center font-mono-numbers text-[#005A51] text-sm">
-                          {classResult(marks, subjects.filter((x) => x.classId === student?.classId).map((x) => x.id)).got} (
-                          {classResult(marks, subjects.filter((x) => x.classId === student?.classId).map((x) => x.id)).pct.toFixed(1)}
+                          {classResult(marks, subjects.filter((x) => x.classId === resultClassId).map((x) => x.id)).got} (
+                          {classResult(marks, subjects.filter((x) => x.classId === resultClassId).map((x) => x.id)).pct.toFixed(1)}
                           %)
                         </td>
                         {(() => {
                           const passed =
-                            classResult(marks, subjects.filter((x) => x.classId === student?.classId).map((x) => x.id)).pct >= 50;
+                            classResult(marks, subjects.filter((x) => x.classId === resultClassId).map((x) => x.id)).pct >= 50;
                           return (
                             <td
                               colSpan={2}
@@ -1002,7 +1011,7 @@ export const PrintModal: React.FC = () => {
             {/* 4B. OFFICIAL EXAM CERTIFICATE (SHAHAADO IMTIXAAN) */}
             {type === 'exam_certificate' && student && (() => {
               const certMarks = marks || [];
-              const certRes = classResult(certMarks, subjects.filter((x) => x.classId === student.classId).map((x) => x.id));
+              const certRes = classResult(certMarks, subjects.filter((x) => x.classId === resultClassId).map((x) => x.id));
               const totalObtained = certRes.got;
               const totalMax = certMarks.length ? certRes.max : 0;
               const pct = totalMax > 0 ? Math.round((totalObtained / totalMax) * 100) : 0;
@@ -1045,7 +1054,7 @@ export const PrintModal: React.FC = () => {
                         Imtixaanka: <strong className="text-[#005A51]">{exam?.title || 'Imtixaanka Sanadka'}</strong>
                       </span>
                       <span className="font-mono-numbers">
-                        Sanadka: <strong>{exam?.academicYear || settings.academicYear}</strong> · Cert No:{' '}
+                        Sanadka: <strong>{(exam && examYears[exam.id.split('+')[0]]) || exam?.academicYear || settings.academicYear}</strong> · Cert No:{' '}
                         <strong>CERT-{student.rollNumber}-{exam?.id || '2026'}</strong>
                       </span>
                     </div>
@@ -1066,7 +1075,7 @@ export const PrintModal: React.FC = () => {
                         <span>
                           Fasalka:{' '}
                           <strong className="text-slate-900">
-                            {currentClass?.name} ({student.section}) · {student.shift || currentClass?.shift || 'Subax'}
+                            {resultClass?.name} ({resultSection}) · {resultShift}
                           </strong>
                         </span>
                       </div>

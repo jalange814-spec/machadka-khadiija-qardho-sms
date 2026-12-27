@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import type { ExamMark, Examination, SchoolClass, Subject } from '../../types';
 import { levelOf, isBoys } from './AutoPromotion';
+import { RestoreResultsBanner } from './ResultHistory';
+import { studentsForResults, makeSittingClass } from '../../utils/resultClass';
 import { getSubjectsForClass } from '../../utils/classSubjects';
 import { classResult } from '../../utils/classAverage';
 import { downloadCSV } from '../../utils/exportCsv';
@@ -40,6 +42,9 @@ interface IndexEntry {
   promoted: number;
   marks: number;
   exams: number;
+  examIds?: string[];
+  /** Inta buundo ee sanadkan ka mid ah oo nidaamka hadda ku jirta */
+  liveMarks?: number;
 }
 interface ArchiveStudent {
   id: string;
@@ -52,7 +57,7 @@ interface ArchiveStudent {
   shift: string;
   status: string;
 }
-interface YearArchive extends IndexEntry {
+interface YearArchive extends Omit<IndexEntry, 'marks' | 'exams'> {
   studentList: ArchiveStudent[];
   classes: SchoolClass[];
   subjects: Subject[];
@@ -74,8 +79,10 @@ const pct1 = (n: number) => `${Math.round(n * 10) / 10}%`;
 /* ───────────────────────────── 1. Xiridda sanadka ───────────────────────────── */
 
 const RolloverWizard: React.FC<{ onDone: () => void }> = ({ onDone }) => {
-  const { allClasses, students, exams, marks, subjects, settings, apiFetch, showToast } = useApp();
-  const openExams = exams.filter((e) => e.status !== 'Archived');
+  const { allClasses, students, exams, examYears, marks: allMarks, subjects, settings, apiFetch, showToast } = useApp();
+  // Sanadka hadda oo keliya: imtixaannada sanad hore la xiray laguma daro
+  const openExams = exams.filter((e) => e.status !== 'Archived' && !examYears[e.id]);
+  const marks = useMemo(() => allMarks.filter((m) => !examYears[m.examId]), [allMarks, examYears]);
 
   const [closingYear, setClosingYear] = useState(closingYearOf(settings.academicYear || ''));
   const [newYear, setNewYear] = useState(nextYearOf(settings.academicYear || ''));
@@ -404,7 +411,7 @@ const ArchiveViewer: React.FC<{
   liveData?: YearArchive;
   focusExamId?: string;
 }> = ({ index, year, setYear, reload, hideChips, liveData, focusExamId }) => {
-  const { apiFetch, showToast, currentUser, allClasses } = useApp();
+  const { apiFetch, showToast, currentUser, allClasses, examYears } = useApp();
   const [data, setData] = useState<YearArchive | null>(null);
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<'class' | 'student'>('class');
@@ -456,14 +463,25 @@ const ArchiveViewer: React.FC<{
     return data.exams.filter((e) => used.has(e.id));
   }, [data]);
 
+  const classesWithMarks = useMemo(() => {
+    const subjClass = new Map((data?.subjects || []).map((s) => [s.id, s.classId] as const));
+    return new Set((data?.marks || []).map((m) => subjClass.get(m.subjectId) || ''));
+  }, [data]);
+
   const classTable = useMemo(() => {
     if (!data || !classId) return null;
     const subs = getSubjectsForClass(data.subjects, data.classes, classId);
     const subjIds = subs.map((s) => s.id);
     const ids = new Set(examIds);
-    const subjSet = new Set(subjIds);
-    const markedHere = new Set(data.marks.filter((m) => ids.has(m.examId) && subjSet.has(m.subjectId)).map((m) => m.studentId));
-    const studs = data.studentList.filter((s) => (s.classId === classId && s.status === 'Active') || markedHere.has(s.id));
+    const studs = studentsForResults({
+      students: data.studentList.filter((s) => s.status === 'Active' || data.marks.some((m) => m.studentId === s.id && ids.has(m.examId))),
+      marks: data.marks,
+      subjects: data.subjects,
+      classes: data.classes,
+      classId,
+      examIds,
+      onlyWithMarks: !!liveData && examIds.length > 0 && examIds.every((id) => !!examYears[id]),
+    });
     const rows = studs
       .map((s) => {
         const ms = data.marks.filter((m) => m.studentId === s.id && ids.has(m.examId));
@@ -478,7 +496,7 @@ const ArchiveViewer: React.FC<{
       })
       .sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1));
     return { subs, rows };
-  }, [data, classId, examIds]);
+  }, [data, classId, examIds, examYears, liveData]);
 
   const className = (id: string, list: SchoolClass[]) => classLabel(list.find((c) => c.id === id));
 
@@ -510,7 +528,7 @@ const ArchiveViewer: React.FC<{
     if (!data || !student) return null;
     const ms = data.marks.filter((m) => m.studentId === student.id);
     // maadooyinka fasalkii imtixaanka la galay (ardaygu hadda fasal kale ayuu joogi karaa)
-    const markClass = data.subjects.find((x) => x.id === ms[0]?.subjectId)?.classId || student.classId;
+    const markClass = makeSittingClass(data.subjects, data.classes)(ms, student.classId);
     const subs = getSubjectsForClass(data.subjects, data.classes, markClass);
     const subjIds = subs.map((s) => s.id);
     const examsHere = data.exams.filter((e) => ms.some((m) => m.examId === e.id));
@@ -518,7 +536,7 @@ const ArchiveViewer: React.FC<{
     const got = byExam.reduce((a, x) => a + x.r.got, 0);
     const max = byExam.reduce((a, x) => a + x.r.max, 0);
     const move = data.moves.find((m) => m.studentId === student.id);
-    return { subs, ms, examsHere, byExam, pct: max > 0 ? (got / max) * 100 : null, move, att: data.attendanceSummary[student.id] };
+    return { markClass, subs, ms, examsHere, byExam, pct: max > 0 ? (got / max) * 100 : null, move, att: data.attendanceSummary[student.id] };
   }, [data, student]);
 
   const undo = async () => {
@@ -552,7 +570,7 @@ const ArchiveViewer: React.FC<{
         ))}
         {data && !liveData && (
           <span className="text-slate-500 ml-1">
-            La xiray {data.closedAt.slice(0, 10)} · {data.closedBy} · {data.students} arday · {data.promoted} la dalacsiiyay · {data.marks} buundo
+            La xiray {data.closedAt.slice(0, 10)} · {data.closedBy} · {data.students} arday · {data.promoted} la dalacsiiyay · {data.marks.length} buundo
           </span>
         )}
         {data && !liveData && currentUser?.role === 'Super Admin' && index[0]?.year === data.year && (
@@ -585,7 +603,10 @@ const ArchiveViewer: React.FC<{
                   <div className="font-semibold text-slate-600 dark:text-slate-300 mb-1">Fasalka (sanadkaas)</div>
                   <select value={classId} onChange={(e) => setClassId(e.target.value)} className={`${input} max-w-[280px]`}>
                     {data.classes
-                      .filter((c) => data.studentList.some((s) => s.classId === c.id && s.status === 'Active'))
+                      .filter(
+                        (c) =>
+                          data.studentList.some((s) => s.classId === c.id && s.status === 'Active') || classesWithMarks.has(c.id)
+                      )
                       .sort((a, b) => levelOf(a) - levelOf(b))
                       .map((c) => (
                         <option key={c.id} value={c.id}>
@@ -628,7 +649,7 @@ const ArchiveViewer: React.FC<{
                         ))}
                         <th className="py-2 px-2 text-center">Wadarta</th>
                         <th className="py-2 px-2 text-center">%</th>
-                        <th className="py-2 px-2">Sanadka xiga</th>
+                        {!liveData && <th className="py-2 px-2">Sanadka xiga</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -651,6 +672,7 @@ const ArchiveViewer: React.FC<{
                             <td className={`py-1.5 px-2 text-center font-bold ${r.pct === null ? 'text-slate-400' : r.pct >= 50 ? 'text-emerald-700' : 'text-rose-600'}`}>
                               {r.pct === null ? '—' : pct1(r.pct)}
                             </td>
+                            {!liveData && (
                             <td className="py-1.5 px-2 text-[11px]">
                               {mv ? (
                                 <span className="text-emerald-700">↑ {className(mv.toClassId, data.classes)}</span>
@@ -658,6 +680,7 @@ const ArchiveViewer: React.FC<{
                                 <span className="text-slate-500">Fasalka ku celiyay</span>
                               )}
                             </td>
+                            )}
                           </tr>
                         );
                       })}
@@ -695,7 +718,7 @@ const ArchiveViewer: React.FC<{
                       <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{student.fullName}</div>
                       <div className="text-slate-500" dir="rtl">{student.arabicName}</div>
                       <div className="text-slate-500 mt-0.5">
-                        {student.id} · Sanadka {data.year}: {className(student.classId, data.classes)}
+                        {student.id} · Sanadka {data.year}: {className(studentCard.markClass, data.classes)}
                       </div>
                     </div>
                     <div className="text-right">
@@ -703,7 +726,7 @@ const ArchiveViewer: React.FC<{
                         {studentCard.pct === null ? '—' : pct1(studentCard.pct)}
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        {studentCard.move ? `↑ U gudbay: ${className(studentCard.move.toClassId, data.classes.length ? data.classes : allClasses)}` : 'Fasalka ku celiyay'}
+                        {liveData ? '' : studentCard.move ? `↑ U gudbay: ${className(studentCard.move.toClassId, data.classes.length ? data.classes : allClasses)}` : 'Fasalka ku celiyay'}
                       </div>
                     </div>
                   </div>
@@ -771,7 +794,7 @@ interface RemovedEntry {
 }
 
 const ResultsManager: React.FC<{ index: IndexEntry[] }> = ({ index }) => {
-  const { students, allClasses, subjects, exams, marks, settings, apiFetch, showToast, currentUser } = useApp();
+  const { students, allClasses, subjects, exams, examYears, marks, settings, apiFetch, showToast, currentUser } = useApp();
   const isSuper = currentUser?.role === 'Super Admin';
   const [removed, setRemoved] = useState<RemovedEntry[]>([]);
   const [focus, setFocus] = useState<string | undefined>(undefined);
@@ -798,7 +821,6 @@ const ResultsManager: React.FC<{ index: IndexEntry[] }> = ({ index }) => {
     return m;
   }, [marks]);
   const inSystem = exams.filter((e) => stats.has(e.id));
-  const archivedYears = new Set(index.map((a) => a.year));
 
   const live = useMemo<YearArchive>(
     () => ({
@@ -808,8 +830,6 @@ const ResultsManager: React.FC<{ index: IndexEntry[] }> = ({ index }) => {
       closedBy: '',
       students: 0,
       promoted: 0,
-      marks: marks.length,
-      exams: inSystem.length,
       studentList: students
         .filter((s) => !s.isDeleted)
         .map((s) => ({
@@ -864,6 +884,7 @@ const ResultsManager: React.FC<{ index: IndexEntry[] }> = ({ index }) => {
 
   return (
     <div className="space-y-4">
+      <RestoreResultsBanner archives={index.map((a) => ({ year: a.year, marks: a.marks, liveMarks: a.liveMarks ?? 0 }))} />
       <div className={card}>
         <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2 mb-1">
           <ClipboardList className="w-4 h-4 text-[#005A51]" /> Maamulka Natiijooyinka
@@ -890,8 +911,8 @@ const ResultsManager: React.FC<{ index: IndexEntry[] }> = ({ index }) => {
               <tbody>
                 {inSystem.map((e) => {
                   const st = stats.get(e.id)!;
-                  const year = e.academicYear || '';
-                  const archived = [...archivedYears].some((y) => year && (year === y || year.startsWith(y)));
+                  const year = examYears[e.id] || settings.academicYear || '';
+                  const archived = !!examYears[e.id];
                   return (
                     <tr key={e.id} className="border-t border-slate-100 dark:border-slate-800">
                       <td className="py-2 px-3 font-semibold text-slate-800 dark:text-slate-100">{e.title}</td>

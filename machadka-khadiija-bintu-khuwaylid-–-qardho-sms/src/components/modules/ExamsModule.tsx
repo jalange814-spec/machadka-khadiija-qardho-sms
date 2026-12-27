@@ -4,7 +4,7 @@
  */
 
 import { autoRemark } from '../../utils/autoRemark';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getSubjectsForClass } from '../../utils/classSubjects';
 import { useApp } from '../../context/AppContext';
 import { HonorRoll } from '../HonorRoll';
@@ -13,6 +13,8 @@ import { Examination, ExamMark } from '../../types';
 import { downloadCSV } from '../../utils/exportCsv';
 import { SplitResultsImport } from './SplitResultsImport';
 import { exportClassResultsExcel } from './ExamExcelExport';
+import { ResultHistory } from './ResultHistory';
+import { studentsForResults } from '../../utils/resultClass';
 import {
   Search,
   Award,
@@ -39,6 +41,7 @@ const SHOW_CLASS_RANK = false;
 export const ExamsModule: React.FC = () => {
   const {
     exams,
+    examYears,
     addExam,
     updateExam,
     deleteExam,
@@ -70,7 +73,7 @@ export const ExamsModule: React.FC = () => {
   const teacherSubjects = currentRole === 'Teacher' ? subjects : [];
   const availableSubjects = subjects;
 
-  const [activeTab, setActiveTab] = useState<'marks_entry' | 'bulk_matrix' | 'report_cards' | 'exam_certificates' | 'exams_list' | 'top10'>('marks_entry');
+  const [activeTab, setActiveTab] = useState<'marks_entry' | 'bulk_matrix' | 'report_cards' | 'exam_certificates' | 'exams_list' | 'top10' | 'history'>('marks_entry');
 
   // Selected filters
   const [selectedExamId, setSelectedExamId] = useState<string>(exams[0]?.id || 'EXAM-01');
@@ -97,7 +100,7 @@ export const ExamsModule: React.FC = () => {
     const { tab, action } = navigationIntent;
     if (
       tab &&
-      (isTeacher ? ['marks_entry', 'bulk_matrix'] : ['marks_entry', 'bulk_matrix', 'report_cards', 'exam_certificates', 'exams_list', 'top10']).includes(tab)
+      (isTeacher ? ['marks_entry', 'bulk_matrix'] : ['marks_entry', 'bulk_matrix', 'report_cards', 'exam_certificates', 'exams_list', 'top10', ...(canManageExams ? ['history'] : [])]).includes(tab)
     ) {
       setActiveTab(tab as typeof activeTab);
     }
@@ -147,9 +150,23 @@ export const ExamsModule: React.FC = () => {
     new Set(['Month 1', 'Month 2', 'Mid-Term', 'Final Term', ...exams.map((e) => e.term).filter(Boolean)])
   );
 
-  // Students in selected class
-  const classStudents = students.filter(
-    (s) => s.classId === selectedClassId && s.status === 'Active'
+  // Ardayda fasalka: kuwii imtixaanka la doortay ku galay fasalkan (xitaa haddii hadda fasal kale loo dalacsiiyay)
+  // iyo ardayda hadda joogta ee aan weli buundo lahayn (sanad la xiray: kuwa buundo leh oo keliya).
+  const rosterExamIds =
+    (activeTab === 'report_cards' || activeTab === 'exam_certificates') && combineExamIds.length > 0 ? combineExamIds : [selectedExamId];
+  const classStudents = useMemo(
+    () =>
+      studentsForResults({
+        students: students.filter((s) => s.status === 'Active'),
+        marks,
+        subjects,
+        classes,
+        classId: selectedClassId,
+        examIds: rosterExamIds,
+        onlyWithMarks: rosterExamIds.every((id) => !!examYears[id]),
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [students, marks, subjects, classes, selectedClassId, rosterExamIds.join('|'), examYears]
   );
 
   // Subjects in selected class (or all subjects if not strictly filtered)
@@ -555,7 +572,7 @@ export const ExamsModule: React.FC = () => {
       showToast('Dooro fasalka iyo imtixaanka.');
       return;
     }
-    const n = exportClassResultsExcel({ classId: selectedClassId, examIds, classes, subjects, students, exams, marks, settings });
+    const n = exportClassResultsExcel({ classId: selectedClassId, examIds, classes, subjects, students, exams, marks, settings, onlyWithMarks: examIds.every((id) => !!examYears[id]) });
     showToast(n ? `Excel waa la soo dejiyay (${n} arday).` : 'Fasalkan arday kuma jiro.');
   }
 
@@ -628,6 +645,14 @@ export const ExamsModule: React.FC = () => {
             >
               Warqadaha Natiijada
             </button>)}
+            {canManageExams && (<button
+              onClick={() => setActiveTab('history')}
+              className={`px-3 py-1.5 rounded-md transition-colors ${
+                activeTab === 'history' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xs font-bold' : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              Natiijooyinkii Hore
+            </button>)}
             {!isTeacher && (<button
               onClick={() => setActiveTab('exam_certificates')}
               className={`px-3 py-1.5 rounded-md transition-colors flex items-center gap-1 ${
@@ -659,6 +684,14 @@ export const ExamsModule: React.FC = () => {
       </div>
 
       {activeTab === 'top10' && !isTeacher && <HonorRoll />}
+      {activeTab === 'history' && canManageExams && <ResultHistory />}
+
+      {examYears[selectedExamId] && (activeTab === 'marks_entry' || activeTab === 'bulk_matrix') && (
+        <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-900/20 text-xs text-amber-900 dark:text-amber-100">
+          Imtixaankani wuxuu ka tirsan yahay sanadka <b>{examYears[selectedExamId]}</b> ee la xiray. Buundooyinka sanadka cusub ha ku qorin halkan: samee
+          imtixaan cusub (Jadwalka Imtixaanaadka).
+        </div>
+      )}
 
       {/* TAB 1: SINGLE SUBJECT MARKS ENTRY */}
       {activeTab === 'marks_entry' && (
@@ -674,7 +707,7 @@ export const ExamsModule: React.FC = () => {
               >
                 {exams.map((exam) => (
                   <option key={exam.id} value={exam.id}>
-                    {exam.title} ({exam.status === 'Published' ? 'La Daabacay' : 'Qabyo'})
+                    {exam.title}{examYears[exam.id] ? ` · ${examYears[exam.id]}` : ''} ({exam.status === 'Published' ? 'La Daabacay' : 'Qabyo'})
                   </option>
                 ))}
               </select>
@@ -849,7 +882,7 @@ export const ExamsModule: React.FC = () => {
               >
                 {exams.map((exam) => (
                   <option key={exam.id} value={exam.id}>
-                    {exam.title}
+                    {exam.title}{examYears[exam.id] ? ` · ${examYears[exam.id]}` : ''}
                   </option>
                 ))}
               </select>
@@ -1064,7 +1097,7 @@ export const ExamsModule: React.FC = () => {
                           : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                       }`}
                     >
-                      {ex.title}
+                      {ex.title}{examYears[ex.id] ? ` · ${examYears[ex.id]}` : ''}
                       {ex.maxMarks && ex.maxMarks !== 100 ? ` (/${ex.maxMarks})` : ''}
                     </button>
                   );
@@ -1230,7 +1263,7 @@ export const ExamsModule: React.FC = () => {
               >
                 {exams.map((exam) => (
                   <option key={exam.id} value={exam.id}>
-                    {exam.title}
+                    {exam.title}{examYears[exam.id] ? ` · ${examYears[exam.id]}` : ''}
                   </option>
                 ))}
               </select>

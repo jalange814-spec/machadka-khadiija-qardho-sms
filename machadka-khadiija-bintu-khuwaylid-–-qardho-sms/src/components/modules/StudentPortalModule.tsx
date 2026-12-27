@@ -14,6 +14,7 @@ import {
 import { PortalLoginModule } from './PortalLoginModule';
 import { HonorRoll } from '../HonorRoll';
 import { CountUp, GREETING, dayPartOf, hijriLabel, motivationFor, useNow } from '../common/PortalGreeting';
+import { makeSittingClass } from '../../utils/resultClass';
 import { classResult } from '../../utils/classAverage';
 
 // Ardaygu ma beddeli karo furaha: maamulka ayaa bixiya (qaybta beddelka waa qarsoon tahay).
@@ -61,6 +62,7 @@ export const StudentPortalModule: React.FC = () => {
     subjects,
     marks,
     exams,
+    examYears,
     attendance,
     invoices,
     payments,
@@ -104,6 +106,7 @@ export const StudentPortalModule: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<PortalTab>('overview');
   const [copied, setCopied] = useState(false);
+  const [resultYear, setResultYear] = useState<string | null>(null);
   const [isUpdatingPass, setIsUpdatingPass] = useState(false);
 
   // Change password form states
@@ -346,9 +349,17 @@ export const StudentPortalModule: React.FC = () => {
 
   const publishedExamIds = new Set(exams.filter((e) => e.status === 'Published').map((e) => e.id));
   const studentClass = classes.find((c) => c.id === currentStudent.classId);
-  const studentMarks = marks.filter(
+  const allStudentMarks = marks.filter(
     (m) => m.studentId === currentStudent.id && (isAdminRole || publishedExamIds.has(m.examId))
   );
+  // Sanad kasta natiijadiisa gaar ayaa loo xisaabiyaa ('' = sanadka hadda); sanad la xiray lama isku daro kan cusub.
+  const resultYears = [...new Set<string>(allStudentMarks.map((m) => examYears[m.examId] || ''))].sort((a, b) =>
+    a === '' ? -1 : b === '' ? 1 : b.localeCompare(a)
+  );
+  const shownYear = resultYear !== null && resultYears.includes(resultYear) ? resultYear : resultYears[0] ?? '';
+  const studentMarks = allStudentMarks.filter((m) => (examYears[m.examId] || '') === shownYear);
+  const resultClassId = makeSittingClass(subjects, classes)(studentMarks, currentStudent.classId);
+  const resultClass = classes.find((c) => c.id === resultClassId);
   // Natiijo isku-dhafan: maado kasta = bille (EXAM-01) + kal-ka dambe (EXAM-02)
   const gradeOf = (p: number) =>
     p >= 95 ? 'A+' : p >= 85 ? 'A' : p >= 75 ? 'B+' : p >= 65 ? 'B' : p >= 55 ? 'C+' : p >= 50 ? 'C' : p >= 40 ? 'D' : 'F';
@@ -371,7 +382,7 @@ export const StudentPortalModule: React.FC = () => {
       return { ...r, total, max, grade: gradeOf(pct), remark: remarkOf(pct) };
     });
   })();
-  const classSubjectIdsForAvg = subjects.filter((s) => s.classId === currentStudent.classId).map((s) => s.id);
+  const classSubjectIdsForAvg = subjects.filter((s) => s.classId === resultClassId).map((s) => s.id);
   const combinedRes = classResult(
     combinedRows.map((r) => ({ subjectId: r.subjectId, marksObtained: r.total, maxMarks: r.max })),
     classSubjectIdsForAvg
@@ -815,8 +826,32 @@ export const StudentPortalModule: React.FC = () => {
           <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
             <span className="font-bold text-slate-800 dark:text-slate-200">
               Buundooyinka Imtixaanka ee {currentStudent.fullName}
+              {(shownYear || resultClassId !== currentStudent.classId) && (
+                <span className="block mt-0.5 font-medium text-slate-500">
+                  {shownYear ? `Sanadka ${shownYear} · ` : ''}
+                  {resultClass?.name || ''}
+                </span>
+              )}
             </span>
           </div>
+          {resultYears.length > 1 && (
+            <div className="flex flex-wrap gap-2 px-3.5 py-3 border-b border-slate-200 dark:border-slate-800 text-xs">
+              {resultYears.map((y) => (
+                <button
+                  key={y || 'hadda'}
+                  type="button"
+                  onClick={() => setResultYear(y)}
+                  className={`px-3 py-1.5 rounded-full border font-bold ${
+                    y === shownYear
+                      ? 'bg-[#005A51] text-white border-[#005A51]'
+                      : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {y ? `Sanadka ${y}` : 'Sanadka hadda'}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">

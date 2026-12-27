@@ -423,6 +423,14 @@ export const NAVIGATION_GROUPS: NavParentGroup[] = [
         isVisible: (r) => canAccessModule(r, 'exams') && r !== 'Teacher',
       },
       {
+        key: 'exams_history',
+        label: 'Natiijooyinkii Hore (Raadi Arday)',
+        module: 'exams',
+        tab: 'history',
+        icon: Clock,
+        isVisible: (r) => canAccessModule(r, 'exams') && ADMIN_ACADEMIC_ROLES.includes(r),
+      },
+      {
         key: 'exams_certificates',
         label: 'Shahaadooyinka Imtixaanka',
         module: 'exams',

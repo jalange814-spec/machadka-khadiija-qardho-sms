@@ -337,6 +337,8 @@ interface AppContextType {
 
   // Exams & Marks
   exams: Examination[];
+  /** examId -> sanadkii la xiray (imtixaannada sanadka hadda kuma jiraan) */
+  examYears: Record<string, string>;
   addExam: (exam: Omit<Examination, 'id'>) => void;
   /** Abuur imtixaanno badan hal mar; wuxuu soo celiyaa aqoonsiyadooda (ids) */
   addExams: (list: Omit<Examination, 'id'>[]) => string[];
@@ -536,6 +538,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [teachers, setTeachers] = useState<Teacher[]>(initialTeachers);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>(initialAttendance);
   const [exams, setExams] = useState<Examination[]>(initialExams);
+  const [examYears, setExamYears] = useState<Record<string, string>>({});
   const [marks, setMarks] = useState<ExamMark[]>(initialMarks);
   const [feeStructures, setFeeStructures] = useState<FeeStructure[]>(initialFeeStructures);
   const [invoices, setInvoices] = useState<StudentInvoice[]>([]);
@@ -667,6 +670,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (Array.isArray(data.students)) setStudents(data.students);
     if (Array.isArray(data.attendance)) setAttendance(data.attendance);
     if (Array.isArray(data.exams)) setExams(data.exams);
+    setExamYears(data.examYears && typeof data.examYears === 'object' ? data.examYears : {});
     if (Array.isArray(data.marks)) setMarks(data.marks);
     if (Array.isArray(data.feeStructures)) setFeeStructures(data.feeStructures);
     if (Array.isArray(data.invoices)) setInvoices(data.invoices);
@@ -3090,6 +3094,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateExam,
         deleteExam,
         marks,
+        examYears,
         saveMarksBatch,
         uploadStudentMarksBulk,
         updateSingleMark,
