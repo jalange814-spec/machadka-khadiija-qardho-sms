@@ -51,7 +51,7 @@ export const ClassesModule: React.FC = () => {
     currentRole === 'Administrator' ||
     currentRole === 'Academic Manager';
 
-  const [activeTab, setActiveTab] = useState<'classes' | 'subjects' | 'promotion'>('classes');
+  const [activeTab, setActiveTab] = useState<'classes' | 'subjects' | 'promotion' | 'year'>('classes');
   const [shiftFilter, setShiftFilter] = useState<'all' | StudyShift>('all');
 
   useEffect(() => {
@@ -70,11 +70,13 @@ export const ClassesModule: React.FC = () => {
       setActiveTab('subjects');
     } else if (navigationIntent.tab === 'promotion' && canManageAcademics) {
       setActiveTab('promotion');
+    } else if (navigationIntent.tab === 'year' && currentRole === 'Super Admin') {
+      setActiveTab('year');
     } else {
       setActiveTab('classes');
     }
     clearNavigationIntent();
-  }, [navigationIntent, canManageAcademics, clearNavigationIntent]);
+  }, [navigationIntent, canManageAcademics, clearNavigationIntent, currentRole]);
   const [confirmDeleteClassId, setConfirmDeleteClassId] = useState<string | null>(null);
 
   // Modals
@@ -178,6 +180,8 @@ export const ClassesModule: React.FC = () => {
     setEditingClassId(null);
   };
 
+
+  if (activeTab === 'year') return <AcademicYearPanel standalone />;
 
   return (
     <div className="space-y-5">

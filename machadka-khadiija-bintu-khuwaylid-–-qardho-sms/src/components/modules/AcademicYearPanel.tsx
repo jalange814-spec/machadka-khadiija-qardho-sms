@@ -379,9 +379,14 @@ const RolloverWizard: React.FC<{ onDone: () => void }> = ({ onDone }) => {
 
 /* ───────────────────────────── 2. Kaydka sanadaha ───────────────────────────── */
 
-const ArchiveViewer: React.FC<{ index: IndexEntry[]; reload: () => void }> = ({ index, reload }) => {
+const ArchiveViewer: React.FC<{ index: IndexEntry[]; year: string; setYear?: (y: string) => void; reload: () => void; hideChips?: boolean }> = ({
+  index,
+  year,
+  setYear,
+  reload,
+  hideChips,
+}) => {
   const { apiFetch, showToast, currentUser, allClasses } = useApp();
-  const [year, setYear] = useState(index[0]?.year || '');
   const [data, setData] = useState<YearArchive | null>(null);
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<'class' | 'student'>('class');
@@ -499,10 +504,10 @@ const ArchiveViewer: React.FC<{ index: IndexEntry[]; reload: () => void }> = ({ 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        {index.map((a) => (
+        {!hideChips && index.map((a) => (
           <button
             key={a.year}
-            onClick={() => setYear(a.year)}
+            onClick={() => setYear?.(a.year)}
             className={`px-3 py-1.5 rounded-lg border font-bold ${
               year === a.year ? 'bg-[#005A51] text-white border-[#005A51]' : 'border-slate-300 text-slate-700 dark:text-slate-200'
             }`}
@@ -720,11 +725,15 @@ const ArchiveViewer: React.FC<{ index: IndexEntry[]; reload: () => void }> = ({ 
 
 /* ───────────────────────────── Guud ───────────────────────────── */
 
-export const AcademicYearPanel: React.FC = () => {
-  const { settings, apiFetch, currentUser } = useApp();
+export const AcademicYearPanel: React.FC<{ standalone?: boolean }> = ({ standalone }) => {
+  const { settings, apiFetch, currentUser, updateSettings, showToast, students, marks, exams } = useApp();
   const [index, setIndex] = useState<IndexEntry[]>([]);
   const [showWizard, setShowWizard] = useState(false);
-  const canClose = currentUser?.role === 'Super Admin' || currentUser?.role === 'Administrator';
+  const [selected, setSelected] = useState<string>('__current');
+  const [editing, setEditing] = useState(false);
+  const [label, setLabel] = useState(settings.academicYear || '');
+  const isSuper = currentUser?.role === 'Super Admin';
+  const canClose = isSuper || currentUser?.role === 'Administrator';
 
   const load = () =>
     apiFetch('/api/year-archives')
@@ -736,38 +745,120 @@ export const AcademicYearPanel: React.FC = () => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => setLabel(settings.academicYear || ''), [settings.academicYear]);
 
   const month = new Date().getMonth() + 1;
   const semester = month <= 6 ? 1 : month >= 8 ? 2 : null;
+  const isCurrent = selected === '__current';
+
+  const saveLabel = () => {
+    const v = label.trim();
+    if (!v) return;
+    if (index.some((a) => a.year === v)) {
+      showToast(`"${v}" waa sanad horay loo xiray. Dooro magac kale.`);
+      return;
+    }
+    updateSettings({ academicYear: v });
+    setEditing(false);
+    showToast(`Sanad dugsiyeedka hadda waxaa loo beddelay ${v}.`);
+  };
+
+  const chip = (active: boolean) =>
+    `px-3.5 py-2 rounded-xl border text-left transition-colors ${
+      active ? 'bg-[#FCA700] border-[#FCA700] text-[#003F39]' : 'border-white/25 text-white hover:bg-white/10'
+    }`;
 
   return (
     <div className="space-y-5">
       <div className="rounded-xl p-5 text-white bg-gradient-to-br from-[#005A51] to-[#003F39] relative overflow-hidden">
         <div className="absolute -right-10 -top-10 w-48 h-48 rounded-full bg-white/5" />
-        <div className="flex flex-wrap items-center justify-between gap-4 relative">
-          <div>
-            <div className="text-[11px] uppercase tracking-wider text-[#FCA700] font-bold flex items-center gap-1.5">
-              <CalendarRange className="w-3.5 h-3.5" /> Sanad Dugsiyeedka
+        <div className="relative space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-[#FCA700] font-bold flex items-center gap-1.5">
+                <CalendarRange className="w-3.5 h-3.5" /> Sanad Dugsiyeedka
+              </div>
+              <div className="text-white/75 text-xs mt-1">
+                Semestarka 1: bilaha 1–6 · Semestarka 2: bilaha 8–12
+                {semester ? ` · Hadda: Semestarka ${semester}` : ' · Hadda: fasaxa (bisha 7)'}
+              </div>
             </div>
-            <div className="text-3xl font-extrabold mt-1">{settings.academicYear || '—'}</div>
-            <div className="text-white/75 text-xs mt-1">
-              Semestarka 1: bilaha 1–6 · Semestarka 2: bilaha 8–12
-              {semester ? ` · Hadda: Semestarka ${semester}` : ' · Hadda: fasaxa (bisha 7)'}
+            {canClose && isCurrent && (
+              <button
+                onClick={() => setShowWizard((v) => !v)}
+                className="px-4 py-2.5 rounded-lg bg-[#FCA700] text-[#003F39] font-extrabold text-xs flex items-center gap-2"
+              >
+                <GraduationCap className="w-4 h-4" />
+                {showWizard ? 'Xir daaqadda' : 'Xir sanadka & bilow sanad cusub'}
+              </button>
+            )}
+          </div>
+
+          {/* Beddelka sanadka */}
+          <div>
+            <div className="text-[11px] text-white/70 mb-1.5">Dooro sanadka aad eegayso:</div>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={() => setSelected('__current')} className={chip(isCurrent)}>
+                <div className="text-lg font-extrabold leading-none">{settings.academicYear || '—'}</div>
+                <div className="text-[10px] font-semibold mt-1 opacity-80">Sanadka hadda · furan</div>
+              </button>
+              {index.map((a) => (
+                <button key={a.year} onClick={() => { setSelected(a.year); setShowWizard(false); }} className={chip(selected === a.year)}>
+                  <div className="text-lg font-extrabold leading-none">{a.year}</div>
+                  <div className="text-[10px] font-semibold mt-1 opacity-80">Kayd · {a.students} arday</div>
+                </button>
+              ))}
             </div>
           </div>
-          {canClose && (
-            <button
-              onClick={() => setShowWizard((v) => !v)}
-              className="px-4 py-2.5 rounded-lg bg-[#FCA700] text-[#003F39] font-extrabold text-xs flex items-center gap-2"
-            >
-              <GraduationCap className="w-4 h-4" />
-              {showWizard ? 'Xir daaqadda' : 'Xir sanadka & bilow sanad cusub'}
-            </button>
-          )}
         </div>
       </div>
 
-      {showWizard && canClose && (
+      {isCurrent && (
+        <div className={card}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-slate-500">Sanadka hadda socda</div>
+              {editing ? (
+                <div className="flex items-center gap-2 mt-1">
+                  <input value={label} onChange={(e) => setLabel(e.target.value)} className={`${input} w-36 text-sm font-bold`} autoFocus />
+                  <button onClick={saveLabel} className="px-3 py-1.5 rounded-lg bg-[#005A51] text-white font-bold">Kaydi</button>
+                  <button onClick={() => { setEditing(false); setLabel(settings.academicYear || ''); }} className="px-3 py-1.5 rounded-lg border border-slate-300">
+                    Ka noqo
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 mt-0.5">
+                  <span className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{settings.academicYear || '—'}</span>
+                  {isSuper && (
+                    <button onClick={() => setEditing(true)} className="px-2 py-1 rounded-md border border-slate-300 text-slate-600 dark:text-slate-300 font-semibold">
+                      Beddel magaca
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="text-[11px] text-slate-500 mt-1">
+                "Beddel magaca" wuxuu beddelaa magaca sanadka oo keliya. Si ardayda loo dalacsiiyo natiijadana loo kaydiyo, isticmaal "Xir sanadka".
+              </div>
+            </div>
+            <div className="flex gap-4 text-center">
+              <div>
+                <div className="text-xl font-extrabold text-[#005A51]">{students.filter((s) => s.status === 'Active').length}</div>
+                <div className="text-[10px] text-slate-500">Arday firfircoon</div>
+              </div>
+              <div>
+                <div className="text-xl font-extrabold text-[#005A51]">{exams.filter((e) => e.status !== 'Archived').length}</div>
+                <div className="text-[10px] text-slate-500">Imtixaan furan</div>
+              </div>
+              <div>
+                <div className="text-xl font-extrabold text-[#005A51]">{marks.length}</div>
+                <div className="text-[10px] text-slate-500">Buundo</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isCurrent && showWizard && canClose && (
         <div className={card}>
           <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100 mb-1">Sanad cusub: dalacsiinta ardayda iyo kaydinta natiijooyinka</h4>
           <p className="text-slate-500 mb-4">
@@ -778,18 +869,21 @@ export const AcademicYearPanel: React.FC = () => {
         </div>
       )}
 
-      <div className={card}>
-        <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2 mb-3">
-          <Archive className="w-4 h-4 text-[#005A51]" /> Kaydka Sanadaha (natiijooyinkii hore)
-        </h4>
-        {index.length === 0 ? (
-          <div className="text-slate-500">
-            Weli sanad lama xirin. Marka aad sanadka xirto, natiijada fasal kasta iyo arday kasta halkan ayaad ka heli doontaa.
-          </div>
-        ) : (
-          <ArchiveViewer index={index} reload={load} />
-        )}
-      </div>
+      {!isCurrent && (
+        <div className={card}>
+          <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2 mb-3">
+            <Archive className="w-4 h-4 text-[#005A51]" /> Sanadka {selected} (kayd)
+          </h4>
+          <ArchiveViewer index={index} year={selected} reload={() => { load(); setSelected('__current'); }} hideChips />
+        </div>
+      )}
+
+      {isCurrent && index.length === 0 && !standalone && (
+        <div className={`${card} text-slate-500`}>
+          <Archive className="w-4 h-4 inline mr-1 text-[#005A51]" /> Weli sanad lama xirin. Marka aad sanadka xirto, halkan ayuu ka soo muuqanayaa si aad
+          natiijooyinkiisa u eegto.
+        </div>
+      )}
     </div>
   );
 };

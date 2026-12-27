@@ -174,13 +174,25 @@ export const Navbar: React.FC = () => {
         {/* Right Zone: Academic Year, Notifications, Theme & Profile Menu */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Current Academic Year */}
-          <div
-            className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-lg whitespace-nowrap"
-            title="Sanad Dugsiyeedka Hadda"
-          >
-            <Calendar className="w-3.5 h-3.5 text-[#005A51] dark:text-teal-400" />
-            <span className="font-mono-numbers font-semibold">{settings.academicYear}</span>
-          </div>
+          {currentRole === 'Super Admin' ? (
+            <button
+              type="button"
+              onClick={() => navigateToSubmenu('classes', 'year', undefined, 'school_year')}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-lg whitespace-nowrap hover:border-[#005A51] hover:text-[#005A51]"
+              title="Beddel / maamul sanad dugsiyeedka"
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#005A51] dark:text-teal-400" />
+              <span className="font-mono-numbers font-semibold">{settings.academicYear}</span>
+            </button>
+          ) : (
+            <div
+              className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-lg whitespace-nowrap"
+              title="Sanad Dugsiyeedka Hadda"
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#005A51] dark:text-teal-400" />
+              <span className="font-mono-numbers font-semibold">{settings.academicYear}</span>
+            </div>
+          )}
 
           {/* Notifications Bell */}
           {canAccessModule(currentRole, 'messaging') && (

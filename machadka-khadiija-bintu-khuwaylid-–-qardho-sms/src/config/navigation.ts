@@ -251,6 +251,23 @@ export const NAVIGATION_GROUPS: NavParentGroup[] = [
     ],
   },
   {
+    id: 'sanad_dugsiyeed',
+    label: 'Sanad Dugsiyeed',
+    shortLabel: 'Sanadka',
+    icon: Calendar,
+    modules: [],
+    children: [
+      {
+        key: 'school_year',
+        label: 'Beddel & Maamul Sanadka',
+        module: 'classes',
+        tab: 'year',
+        icon: Calendar,
+        isVisible: (r) => r === 'Super Admin',
+      },
+    ],
+  },
+  {
     id: 'fasallada',
     label: 'Fasallada & Maadooyinka',
     shortLabel: 'Academics',
