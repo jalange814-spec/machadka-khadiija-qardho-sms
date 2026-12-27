@@ -3250,6 +3250,236 @@ app.put(
   }
 );
 
+// ─── Sanad Dugsiyeed: xiridda sanadka, kaydka natiijooyinka iyo dib-u-celin ───────────────────
+interface YearArchiveStudent {
+  id: string;
+  rollNumber: string;
+  fullName: string;
+  arabicName: string;
+  gender: string;
+  classId: string;
+  section: string;
+  shift: string;
+  status: string;
+}
+interface YearArchiveMove {
+  studentId: string;
+  fromClassId: string;
+  fromSection: string;
+  fromShift: string;
+  toClassId: string;
+}
+interface YearArchiveIndexEntry {
+  year: string;
+  newYear: string;
+  closedAt: string;
+  closedBy: string;
+  students: number;
+  promoted: number;
+  marks: number;
+  exams: number;
+}
+interface YearArchive extends YearArchiveIndexEntry {
+  studentList: YearArchiveStudent[];
+  classes: SchoolClass[];
+  subjects: Subject[];
+  exams: Examination[];
+  marks: ExamMark[];
+  attendanceSummary: Record<string, { present: number; absent: number; late: number; excused: number }>;
+  /** Xaadirinta oo dhan (kaliya marka la eber-gareeyo, si dib-u-celin loo sameeyo) */
+  attendance?: AttendanceRecord[];
+  attendanceReset: boolean;
+  moves: YearArchiveMove[];
+  previousSettingsYear: string;
+  previousClassYears: Record<string, string>;
+}
+
+const YEAR_ARCHIVE_INDEX = 'yearArchiveIndex';
+const yearArchiveKey = (year: string) => `yearArchive:${year}`;
+const YEAR_ROLES: UserRole[] = ['Super Admin', 'Administrator'];
+const YEAR_VIEW_ROLES: UserRole[] = ['Super Admin', 'Administrator', 'Academic Manager'];
+
+app.get('/api/year-archives', requireAuth, requireRoles(YEAR_VIEW_ROLES, 'Sanad Dugsiyeed'), async (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ archives: await getKv<YearArchiveIndexEntry[]>(YEAR_ARCHIVE_INDEX, []) });
+});
+
+app.get('/api/year-archives/:year', requireAuth, requireRoles(YEAR_VIEW_ROLES, 'Sanad Dugsiyeed'), async (req: AuthenticatedRequest, res: Response) => {
+  const archive = await getKv<YearArchive | null>(yearArchiveKey(String(req.params.year)), null);
+  if (!archive) {
+    res.status(404).json({ error: 'Sanadkan kayd looma hayo.' });
+    return;
+  }
+  const { attendance: _omit, ...rest } = archive;
+  res.json({ archive: rest });
+});
+
+app.post('/api/academic-year/rollover', requireAuth, requireRoles(YEAR_ROLES, 'Sanad Dugsiyeed'), async (req: AuthenticatedRequest, res: Response) => {
+  const actor = req.authUser!;
+  const body = req.body || {};
+  const closingYear = typeof body.closingYear === 'string' ? body.closingYear.trim() : '';
+  const newYear = typeof body.newYear === 'string' ? body.newYear.trim() : '';
+  const resetAttendance = body.resetAttendance !== false;
+  const rawMoves: { studentId?: unknown; toClassId?: unknown }[] = Array.isArray(body.moves) ? body.moves : [];
+  if (!closingYear || !newYear || closingYear === newYear) {
+    res.status(400).json({ error: 'Qor sanadka la xirayo iyo sanadka cusub (kala duwan).' });
+    return;
+  }
+  const index = await getKv<YearArchiveIndexEntry[]>(YEAR_ARCHIVE_INDEX, []);
+  if (index.some((a) => a.year === closingYear) || (await getKv<unknown>(yearArchiveKey(closingYear), null))) {
+    res.status(409).json({ error: `Sanadka ${closingYear} horay ayaa loo xiray oo waa kaydsan yahay.` });
+    return;
+  }
+
+  const [classes, subjects, exams, marks, attendance, settings] = await Promise.all([
+    getKv<SchoolClass[]>('classes', []),
+    getKv<Subject[]>('subjects', []),
+    getKv<Examination[]>('exams', []),
+    getKv<ExamMark[]>('marks', []),
+    getKv<AttendanceRecord[]>('attendance', []),
+    getKv<SchoolSettings>('settings', {} as SchoolSettings),
+  ]);
+  const rows = (await db
+    .prepare('SELECT id, rollNumber, fullName, arabicName, gender, classId, section, shift, status FROM students WHERE isDeleted = 0')
+    .all()) as unknown as YearArchiveStudent[];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const classById = new Map(classes.map((c) => [c.id, c]));
+
+  const moves: YearArchiveMove[] = [];
+  for (const m of rawMoves) {
+    const s = byId.get(String(m.studentId || ''));
+    const to = classById.get(String(m.toClassId || ''));
+    if (!s || !to || s.classId === to.id) continue;
+    moves.push({ studentId: s.id, fromClassId: s.classId, fromSection: s.section, fromShift: s.shift, toClassId: to.id });
+  }
+
+  const attendanceSummary: YearArchive['attendanceSummary'] = {};
+  for (const a of attendance) {
+    if (a.subjectId) continue; // xaadirinta maalinta oo keliya ayaa la soo koobayaa
+    const cur = (attendanceSummary[a.studentId] ||= { present: 0, absent: 0, late: 0, excused: 0 });
+    if (a.status === 'Present') cur.present++;
+    else if (a.status === 'Absent') cur.absent++;
+    else if (a.status === 'Late') cur.late++;
+    else if (a.status === 'Excused') cur.excused++;
+  }
+
+  const closedAt = new Date().toISOString().replace('T', ' ').substring(0, 19);
+  const entry: YearArchiveIndexEntry = {
+    year: closingYear,
+    newYear,
+    closedAt,
+    closedBy: actor.fullName || actor.username,
+    students: rows.filter((r) => r.status === 'Active').length,
+    promoted: moves.length,
+    marks: marks.length,
+    exams: exams.filter((e) => e.status !== 'Archived').length,
+  };
+  const archive: YearArchive = {
+    ...entry,
+    studentList: rows,
+    classes,
+    subjects,
+    exams,
+    marks,
+    attendanceSummary,
+    attendance: resetAttendance ? attendance : undefined,
+    attendanceReset: resetAttendance,
+    moves,
+    previousSettingsYear: settings.academicYear || '',
+    previousClassYears: Object.fromEntries(classes.map((c) => [c.id, c.academicYear || ''])),
+  };
+
+  await db.transaction(async () => {
+    // 1) Kaydka marka hore
+    await setKv(yearArchiveKey(closingYear), archive);
+    await setKv(YEAR_ARCHIVE_INDEX, [entry, ...index]);
+    // 2) Dalacsiinta ardayda
+    for (const mv of moves) {
+      const to = classById.get(mv.toClassId)!;
+      await db
+        .prepare("UPDATE students SET classId = ?, section = ?, shift = ?, updatedAt = datetime('now') WHERE id = ?")
+        .run(to.id, to.section || mv.fromSection, to.shift || mv.fromShift || 'Subax', mv.studentId);
+    }
+    // 3) Fasallada: sanadka cusub; fasallada ardayda loo dalacsiiyay waa la furayaa
+    const targetIds = new Set(moves.map((m) => m.toClassId));
+    await setKv(
+      'classes',
+      classes.map((c) => ({ ...c, academicYear: newYear, ...(targetIds.has(c.id) ? { isActive: true } : {}) }))
+    );
+    // 4) Imtixaannadii sanadka waa la xiray; natiijooyinku eber ayay ka bilaabanayaan
+    await setKv('exams', exams.map((e) => (e.status === 'Archived' ? e : { ...e, status: 'Archived' as const })));
+    await setKv('marks', []);
+    if (resetAttendance) await setKv('attendance', []);
+    await setKv('settings', { ...settings, academicYear: newYear });
+  });
+
+  await insertAuditLog({
+    username: actor.username,
+    user: `${actor.fullName} (${actor.username})`,
+    role: actor.role,
+    action: 'PROMOTION',
+    module: 'Sanad Dugsiyeed',
+    resource: `year:${closingYear}`,
+    status: 'Success',
+    details: `Sanadka ${closingYear} waa la xiray (kayd: ${marks.length} buundo, ${entry.exams} imtixaan). ${moves.length} arday ayaa loo dalacsiiyay. Sanadka cusub: ${newYear}.`,
+    ipAddress: getClientIp(req),
+  });
+  res.json({ ok: true, archive: entry });
+});
+
+/** Dib u celi sanad-xiriddii u dambeysay (buundooyinka cusub ee la galiyay waa la ilaalinayaa). */
+app.post('/api/year-archives/:year/undo', requireAuth, requireRoles(['Super Admin'], 'Sanad Dugsiyeed'), async (req: AuthenticatedRequest, res: Response) => {
+  const actor = req.authUser!;
+  const year = String(req.params.year);
+  const index = await getKv<YearArchiveIndexEntry[]>(YEAR_ARCHIVE_INDEX, []);
+  if (!index.length || index[0].year !== year) {
+    res.status(400).json({ error: 'Kaliya sanad-xiriddii u dambeysay ayaa dib loo celin karaa.' });
+    return;
+  }
+  const archive = await getKv<YearArchive | null>(yearArchiveKey(year), null);
+  if (!archive) {
+    res.status(404).json({ error: 'Kaydka sanadkan lama helin.' });
+    return;
+  }
+  const [classes, exams, marks, attendance, settings] = await Promise.all([
+    getKv<SchoolClass[]>('classes', []),
+    getKv<Examination[]>('exams', []),
+    getKv<ExamMark[]>('marks', []),
+    getKv<AttendanceRecord[]>('attendance', []),
+    getKv<SchoolSettings>('settings', {} as SchoolSettings),
+  ]);
+  const oldExamStatus = new Map(archive.exams.map((e) => [e.id, e.status]));
+  await db.transaction(async () => {
+    for (const mv of archive.moves) {
+      await db
+        .prepare("UPDATE students SET classId = ?, section = ?, shift = ?, updatedAt = datetime('now') WHERE id = ? AND classId = ?")
+        .run(mv.fromClassId, mv.fromSection, mv.fromShift || 'Subax', mv.studentId, mv.toClassId);
+    }
+    await setKv('classes', classes.map((c) => ({ ...c, academicYear: archive.previousClassYears[c.id] ?? c.academicYear })));
+    await setKv('exams', exams.map((e) => (oldExamStatus.has(e.id) ? { ...e, status: oldExamStatus.get(e.id)! } : e)));
+    const markIds = new Set(marks.map((m) => m.id));
+    await setKv('marks', [...archive.marks.filter((m) => !markIds.has(m.id)), ...marks]);
+    if (archive.attendanceReset && archive.attendance) {
+      const attIds = new Set(attendance.map((a) => a.id));
+      await setKv('attendance', [...archive.attendance.filter((a) => !attIds.has(a.id)), ...attendance]);
+    }
+    await setKv('settings', { ...settings, academicYear: archive.previousSettingsYear || settings.academicYear });
+    await setKv(YEAR_ARCHIVE_INDEX, index.slice(1));
+    await db.prepare('DELETE FROM kv_store WHERE key = ?').run(yearArchiveKey(year));
+  });
+  await insertAuditLog({
+    username: actor.username,
+    user: `${actor.fullName} (${actor.username})`,
+    role: actor.role,
+    action: 'UPDATE',
+    module: 'Sanad Dugsiyeed',
+    resource: `year:${year}`,
+    status: 'Success',
+    details: `Sanad-xiridda ${year} dib ayaa loo celiyay (${archive.moves.length} arday fasalladoodii hore ayay ku noqdeen).`,
+    ipAddress: getClientIp(req),
+  });
+  res.json({ ok: true });
+});
+
 // Live ticket updates (Neon Realtime). Returns a short-lived sealed query that
 // only reveals a fingerprint of the tickets collection; the browser re-fetches
 // GET /api/tickets (role-filtered) when it changes. Called again to renew.

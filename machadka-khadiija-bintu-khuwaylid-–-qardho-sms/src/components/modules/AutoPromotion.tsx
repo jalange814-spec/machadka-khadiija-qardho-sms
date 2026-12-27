@@ -9,7 +9,7 @@ import { Sparkles, CheckCircle2, XCircle, MinusCircle } from 'lucide-react';
  * waxaa loo wareejiyaa fasalka xiga (isla xilliga). Kuwa dhacay fasalkooda ayay ku harayaan.
  */
 
-const LADDER = [
+export const LADDER = [
   'الحضانة',
   'الصف الأول',
   'الصف الثاني',
@@ -27,7 +27,7 @@ const LADDER = [
   'المستوى السادس الثانوي',
 ];
 
-const levelOf = (c: SchoolClass) => {
+export const levelOf = (c: SchoolClass) => {
   const n = c.name.replace(/\(.*?\)/g, '').replace(/wiilal|gabdho/gi, '').trim();
   // magaca ugu dheer ee ku jira (si "الصف السادس" uusan ula mid noqon "المستوى السادس الثانوي")
   let best = -1;
@@ -41,7 +41,7 @@ const levelOf = (c: SchoolClass) => {
   return best;
 };
 
-const isBoys = (c: SchoolClass) => /wiil/i.test(c.name);
+export const isBoys = (c: SchoolClass) => /wiil/i.test(c.name);
 
 export const AutoPromotion: React.FC = () => {
   const { allClasses, students, exams, marks, promoteStudents, updateClass, showToast } = useApp();
