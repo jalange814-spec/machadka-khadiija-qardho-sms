@@ -14,6 +14,7 @@ import {
 } from '../../context/AppContext';
 import { Printer, X, Download, ShieldCheck, Award, Edit, Trash2, RotateCcw, Save, Calendar, Clock } from 'lucide-react';
 import { makeSittingClass } from '../../utils/resultClass';
+import { ResultSheetPaper } from '../modules/ResultSheet';
 import { classResult } from '../../utils/classAverage';
 
 export const PrintModal: React.FC = () => {
@@ -864,7 +865,8 @@ export const PrintModal: React.FC = () => {
             )}
 
             {/* 4. ACADEMIC REPORT CARD */}
-            {type === 'report_card' && student && (
+            {type === 'report_card' && printModal.sheet && <ResultSheetPaper data={printModal.sheet} />}
+            {type === 'report_card' && !printModal.sheet && student && (
               <div className="border border-slate-300 p-6 rounded-lg bg-white">
                 <div className="text-center pb-3 border-b-2 border-[#005A51]">
                   <div className="flex justify-center mb-1">

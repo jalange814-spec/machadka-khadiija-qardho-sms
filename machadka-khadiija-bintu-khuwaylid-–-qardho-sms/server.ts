@@ -3841,9 +3841,11 @@ app.get('/api/exam-results/people/:id', requireAuth, requireRoles(YEAR_VIEW_ROLE
         subjects: subs.map((s) => ({
           id: s.id,
           name: s.nameArabic || s.nameSomali,
+          nameSomali: s.nameSomali,
+          nameArabic: s.nameArabic,
           marks: exams.map((e) => {
             const m = ms.find((y) => y.examId === e.id && y.subjectId === s.id);
-            return m ? { got: Number(m.marksObtained) || 0, max: Number(m.maxMarks) || 0 } : null;
+            return m ? { got: Number(m.marksObtained) || 0, max: Number(m.maxMarks) || 0, remarks: m.remarks || '' } : null;
           }),
         })),
         got: Math.round(got * 10) / 10,

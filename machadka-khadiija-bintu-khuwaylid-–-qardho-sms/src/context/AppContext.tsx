@@ -1,3 +1,4 @@
+import type { ResultSheetData } from '../components/modules/ResultSheet';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -103,6 +104,8 @@ export interface PrintModalData {
   /** Warqadda natiijada: kaalinta ardayga ee fasalka iyo tirada ardayda */
   rank?: number;
   classSize?: number;
+  /** Warqad natiijo oo diyaarsan (sanadihii hore, ardaydii dugsiga ka tagtay) */
+  sheet?: ResultSheetData;
 }
 
 export interface AuditLogFilters {

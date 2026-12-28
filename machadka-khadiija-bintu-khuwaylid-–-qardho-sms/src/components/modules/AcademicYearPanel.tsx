@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import type { ExamMark, Examination, SchoolClass, Subject } from '../../types';
 import { levelOf, isBoys } from './AutoPromotion';
 import { RestoreResultsBanner } from './ResultHistory';
+import { StudentResultView, type SheetSource } from './ResultSheet';
 import { studentsForResults, makeSittingClass } from '../../utils/resultClass';
 import { getSubjectsForClass } from '../../utils/classSubjects';
 import { classResult } from '../../utils/classAverage';
@@ -536,7 +537,19 @@ const ArchiveViewer: React.FC<{
     const got = byExam.reduce((a, x) => a + x.r.got, 0);
     const max = byExam.reduce((a, x) => a + x.r.max, 0);
     const move = data.moves.find((m) => m.studentId === student.id);
-    return { markClass, subs, ms, examsHere, byExam, pct: max > 0 ? (got / max) * 100 : null, move, att: data.attendanceSummary[student.id] };
+    const source: SheetSource = {
+      exams: examsHere.map((e) => ({ id: e.id, title: e.title })),
+      subjects: subs.map((x) => ({
+        id: x.id,
+        nameSomali: x.nameSomali,
+        nameArabic: x.nameArabic,
+        marks: examsHere.map((e) => {
+          const m = ms.find((y) => y.examId === e.id && y.subjectId === x.id);
+          return m ? { got: Number(m.marksObtained) || 0, max: Number(m.maxMarks) || 0, remarks: m.remarks } : null;
+        }),
+      })),
+    };
+    return { source, markClass, subs, ms, examsHere, byExam, pct: max > 0 ? (got / max) * 100 : null, move, att: data.attendanceSummary[student.id] };
   }, [data, student]);
 
   const undo = async () => {
@@ -730,39 +743,13 @@ const ArchiveViewer: React.FC<{
                       </div>
                     </div>
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left whitespace-nowrap">
-                      <thead className="text-[10px] text-slate-500 border-b border-slate-200 dark:border-slate-700">
-                        <tr>
-                          <th className="py-1.5 pr-3">Maadada</th>
-                          {studentCard.examsHere.map((e) => (
-                            <th key={e.id} className="py-1.5 px-2 text-center">{e.title}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {studentCard.subs.map((s) => (
-                          <tr key={s.id} className="border-b border-slate-100 dark:border-slate-800">
-                            <td className="py-1.5 pr-3" dir="rtl">{s.nameArabic || s.nameSomali}</td>
-                            {studentCard.examsHere.map((e) => {
-                              const m = studentCard.ms.find((x) => x.examId === e.id && x.subjectId === s.id);
-                              return (
-                                <td key={e.id} className="py-1.5 px-2 text-center">
-                                  {m ? `${m.marksObtained}/${m.maxMarks}` : <span className="text-slate-300">—</span>}
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        ))}
-                        <tr className="font-bold">
-                          <td className="py-1.5 pr-3">Boqolley</td>
-                          {studentCard.byExam.map((x) => (
-                            <td key={x.e.id} className="py-1.5 px-2 text-center">{pct1(x.r.pct)}</td>
-                          ))}
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
+                  <StudentResultView
+                    key={`${data.year}-${student.id}`}
+                    source={studentCard.source}
+                    student={student}
+                    className={className(studentCard.markClass, data.classes)}
+                    year={data.year}
+                  />
                   {studentCard.att && (
                     <div className="flex flex-wrap gap-3 text-[11px]">
                       <span className="text-emerald-700">Joogay: {studentCard.att.present}</span>

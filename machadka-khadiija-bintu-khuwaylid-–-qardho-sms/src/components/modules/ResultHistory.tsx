@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { downloadCSV } from '../../utils/exportCsv';
-import { ArrowLeft, Download, History, RotateCcw, Search, UserX } from 'lucide-react';
+import { StudentResultView, sheetRows } from './ResultSheet';
+import { ArrowLeft, History, RotateCcw, Search, UserX } from 'lucide-react';
 
 /**
  * Natiijooyinka arday kasta: sanadka hadda iyo sanadihii hore, xitaa ardaydii dugsiga ka tagtay ama la tirtiray.
@@ -22,7 +22,7 @@ interface YearResult {
   className: string;
   toClass: string;
   exams: { id: string; title: string; got: number; max: number; pct: number }[];
-  subjects: { id: string; name: string; marks: ({ got: number; max: number } | null)[] }[];
+  subjects: { id: string; nameSomali?: string; nameArabic?: string; marks: ({ got: number; max: number; remarks?: string } | null)[] }[];
   got: number;
   max: number;
   pct: number;
@@ -159,19 +159,6 @@ export const ResultHistory: React.FC = () => {
     });
   }, [people, q, who, year]);
 
-  const download = (r: YearResult) => {
-    if (!selected) return;
-    downloadCSV(
-      `Natiijada_${selected.id}_${r.year}.csv`,
-      ['Maadada', ...r.exams.map((e) => e.title)],
-      [
-        ...r.subjects.map((s) => [s.name, ...s.marks.map((m) => (m ? `${m.got}/${m.max}` : ''))]),
-        ['Wadarta', ...r.exams.map((e) => `${e.got}/${e.max}`)],
-        ['Boqolley', ...r.exams.map((e) => pct1(e.pct))],
-      ]
-    );
-  };
-
   if (selected) {
     return (
       <div className="space-y-4">
@@ -197,7 +184,9 @@ export const ResultHistory: React.FC = () => {
         {results && results.length === 0 && (
           <div className={`${card} text-slate-500`}>Ardaygan buundo lama galin sanad kasta oo nidaamka ku jira.</div>
         )}
-        {results?.map((r) => (
+        {results?.map((r) => {
+          const total = sheetRows(r);
+          return (
           <div key={r.year} className={`${card} space-y-3`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -209,61 +198,29 @@ export const ResultHistory: React.FC = () => {
                 {r.toClass && <div className="text-emerald-700 mt-0.5">↑ U gudbay: {r.toClass}</div>}
               </div>
               <div className="text-right">
-                <div className={`text-2xl font-extrabold ${r.pct >= 50 ? 'text-emerald-700' : 'text-rose-600'}`}>{pct1(r.pct)}</div>
+                <div className={`text-2xl font-extrabold ${total.pct >= 50 ? 'text-emerald-700' : 'text-rose-600'}`}>{pct1(total.pct)}</div>
                 <div className="text-[11px] text-slate-500">
-                  {r.got} / {r.max} · {r.pct >= 50 ? 'Gudbay' : 'Haray'}
+                  {total.got} / {total.max}
                 </div>
               </div>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead className="text-[10px] text-slate-500 border-b border-slate-200 dark:border-slate-700">
-                  <tr>
-                    <th className="py-1.5 pr-3">Maadada</th>
-                    {r.exams.map((e) => (
-                      <th key={e.id} className="py-1.5 px-2 text-center">
-                        {e.title}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {r.subjects.map((s) => (
-                    <tr key={s.id} className="border-b border-slate-100 dark:border-slate-800">
-                      <td className="py-1.5 pr-3 text-slate-800 dark:text-slate-100">{s.name}</td>
-                      {s.marks.map((m, i) => (
-                        <td key={i} className="py-1.5 px-2 text-center whitespace-nowrap">
-                          {m ? `${m.got}/${m.max}` : <span className="text-slate-300">—</span>}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                  <tr className="font-bold">
-                    <td className="py-1.5 pr-3">Boqolley</td>
-                    {r.exams.map((e) => (
-                      <td key={e.id} className="py-1.5 px-2 text-center">
-                        {pct1(e.pct)}
-                      </td>
-                    ))}
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-[11px]">
-              {r.attendance && (
-                <span className="text-slate-500">
-                  Xaadirin: joogay {r.attendance.present} · maqnaa {r.attendance.absent} · daahay {r.attendance.late} · fasax {r.attendance.excused}
-                </span>
-              )}
-              <button
-                onClick={() => download(r)}
-                className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200"
-              >
-                <Download className="w-3.5 h-3.5" /> Excel (CSV)
-              </button>
-            </div>
+            <StudentResultView
+              source={r}
+              student={selected}
+              className={r.className}
+              year={r.year}
+              note={
+                r.attendance && (
+                  <span className="text-slate-500">
+                    Xaadirin: joogay {r.attendance.present} · maqnaa {r.attendance.absent} · daahay {r.attendance.late} · fasax{' '}
+                    {r.attendance.excused}
+                  </span>
+                )
+              }
+            />
           </div>
-        ))}
+          );
+        })}
       </div>
     );
   }
