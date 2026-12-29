@@ -272,6 +272,11 @@ export const PortalLoginModule: React.FC<PortalLoginModuleProps> = ({ onSuccess,
               </span>
             )}
           </button>
+          <p className="text-center text-[11.5px] text-slate-500 dark:text-slate-400">
+            <a href="/privacy" className="underline hover:text-[#005A51] dark:hover:text-teal-400">
+              Siyaasadda asturnaanta (Privacy Policy)
+            </a>
+          </p>
         </form>
 
         <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-slate-400">
