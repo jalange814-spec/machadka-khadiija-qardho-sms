@@ -1,11 +1,14 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.maamulka.app",
       "sha256_cert_fingerprints": [
-        "01:8B:5E:23:0A:82:9C:F6:38:76:71:67:4C:F5:44:2C:34:D2:32:68:07:F5:D4:53:30:ED:85:53:79:85:86:D4"
+        "01:8B:5E:23:0A:82:9C:F6:38:76:71:67:4C:F5:44:2C:34:D2:32:68:07:F5:D4:53:30:ED:85:53:79:85:86:D4",
+        "58:DB:00:C6:6B:47:1C:79:44:C9:F4:9B:14:A6:35:C1:2C:87:80:CE:E2:01:D8:15:44:23:6B:7D:EF:39:BA:54"
       ]
     }
   }
