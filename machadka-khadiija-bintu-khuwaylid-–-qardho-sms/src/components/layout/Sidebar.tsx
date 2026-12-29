@@ -4,6 +4,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { splitInstitutionName } from '../../utils/siteBrand';
 import { useApp } from '../../context/AppContext';
 import { ProfileAvatar, genderForAccount } from '../common/ProfileAvatar';
 import { canAccessModule, getDefaultModuleForRole } from '../../utils/rbac';
@@ -158,10 +159,10 @@ export const Sidebar: React.FC = () => {
             {!collapsed && (
               <div className="min-w-0">
                 <div className="text-[13px] font-bold text-[#005A51] dark:text-teal-300 tracking-tight truncate leading-tight">
-                  Machadka Khadiija
+                  {splitInstitutionName(settings.institutionName).name}
                 </div>
                 <div className="text-[10px] font-medium text-amber-600 dark:text-amber-400 truncate leading-tight mt-0.5">
-                  Bintu Khuwaylid · Qardho
+                  {splitInstitutionName(settings.institutionName).place || 'Maamulka'}
                 </div>
               </div>
             )}
@@ -361,7 +362,7 @@ export const Sidebar: React.FC = () => {
 
               <div className="flex items-center gap-1.5 px-1 text-[10px] text-slate-400 dark:text-slate-500">
                 <MapPin className="w-3 h-3 text-[#005A51] dark:text-teal-400 shrink-0" />
-                <span className="truncate">Qardho, Karkaar · Puntland</span>
+                <span className="truncate">{settings.location || 'Maamulka'}</span>
               </div>
             </>
           ) : (

@@ -6,6 +6,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { HonorRoll } from '../HonorRoll';
+import { AppGrid } from '../common/AppGrid';
 import { canAccessModule } from '../../utils/rbac';
 import {
   Users,
@@ -673,32 +674,8 @@ export const DashboardModule: React.FC = () => {
         </div>
       </section>
 
-      {/* Telefoonka: badhamada degdegga ah oo goobo ah */}
-      {actions.length > 0 && (
-        <div className="sm:hidden dash-rise grid grid-cols-4 gap-2" style={rise(1)}>
-          {actions.slice(0, 4).map((a, i) => (
-            <button
-              key={a.key}
-              type="button"
-              onClick={a.onClick}
-              className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform"
-            >
-              <span
-                className={`w-14 h-14 rounded-full flex items-center justify-center shadow-[0_6px_14px_-6px_rgba(0,64,56,0.35)] [&_svg]:w-6 [&_svg]:h-6 ${
-                  i === 0
-                    ? 'bg-[#FCA700] text-[#00463F]'
-                    : 'bg-white dark:bg-slate-900 text-[#005A51] dark:text-teal-300 border border-[#E3EDEB] dark:border-slate-800'
-                }`}
-              >
-                {a.icon}
-              </span>
-              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 text-center leading-tight line-clamp-2">
-                {a.title}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
+      {/* Telefoonka: astaamaha midabka leh ee qaybaha */}
+      <AppGrid className="dash-rise" />
 
       {/* KPI cards */}
       <div

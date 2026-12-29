@@ -385,7 +385,7 @@ export const AttendanceModule: React.FC = () => {
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {canAccessStaffAttendance
-              ? 'Diiwaangeli xaadirinta maalinlaha ah ee ardayda iyo shaqaalaha xarunta Machadka Qardho.'
+              ? 'Diiwaangeli xaadirinta maalinlaha ah ee ardayda iyo shaqaalaha dugsiga.'
               : 'Diiwaangeli xaadirinta maalinlaha ah ee ardayda fasalladaada.'}
           </p>
         </div>

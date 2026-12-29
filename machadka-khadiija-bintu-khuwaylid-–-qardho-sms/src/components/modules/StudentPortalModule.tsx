@@ -14,6 +14,7 @@ import {
 import { PortalLoginModule } from './PortalLoginModule';
 import { HonorRoll } from '../HonorRoll';
 import { CountUp, GREETING, dayPartOf, hijriLabel, motivationFor, useNow } from '../common/PortalGreeting';
+import { AppGrid } from '../common/AppGrid';
 import { makeSittingClass } from '../../utils/resultClass';
 import { classResult } from '../../utils/classAverage';
 
@@ -621,6 +622,7 @@ export const StudentPortalModule: React.FC = () => {
       {/* TAB 1: OVERVIEW + VIEW-ONLY DIGITAL STUDENT ID CARD */}
       {activeTab === 'overview' && (
         <div className="space-y-5">
+          <AppGrid />
           <HonorRoll temporary />
           {/* KPIs */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

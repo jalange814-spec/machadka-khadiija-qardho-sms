@@ -1,11 +1,34 @@
 import React from 'react';
 import { GraduationCap } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { isPlatformHost, PLATFORM_ICON } from '../utils/siteBrand';
 
 /** Hal sawir oo keliya: xarunta machadka (sawir sare), oo si tartiib ah u soo dhowaanaya. */
 const CAMPUS_PHOTO = '/assets/campus/01-machadka.jpg';
 
-export const LoginBackground: React.FC = () => (
+/** Bogga guud ee Maamulka: midab iyo qaabab, sawir dugsi gaar ah ma leh. */
+const PlatformBackground: React.FC = () => (
+  <div
+    className="absolute inset-0 overflow-hidden pointer-events-none select-none"
+    style={{ background: 'linear-gradient(135deg, #0A8A7A 0%, #005A51 45%, #00332E 100%)' }}
+    aria-hidden="true"
+  >
+    <svg className="absolute inset-0 w-full h-full opacity-[0.10]">
+      <defs>
+        <pattern id="mk-grid" width="72" height="72" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect x="8" y="8" width="56" height="56" rx="14" fill="none" stroke="#fff" strokeWidth="1.5" />
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#mk-grid)" />
+    </svg>
+    <div className="absolute -left-32 -top-32 w-[520px] h-[520px] rounded-full bg-white/10 blur-3xl" />
+    <div className="absolute -right-24 -bottom-24 w-[460px] h-[460px] rounded-full bg-[#FCA700]/25 blur-3xl" />
+  </div>
+);
+
+export const LoginBackground: React.FC = () => (isPlatformHost() ? <PlatformBackground /> : <InstituteBackground />);
+
+const InstituteBackground: React.FC = () => (
   <div className="absolute inset-0 overflow-hidden pointer-events-none select-none bg-[#062F2B]" aria-hidden="true">
     <img
       src={CAMPUS_PHOTO}
@@ -28,6 +51,18 @@ export const LoginBackground: React.FC = () => (
 /** Qoraalka weyn ee bidixda (desktop-ka oo kaliya). */
 export const LoginHero: React.FC = () => {
   const { settings } = useApp();
+  if (isPlatformHost()) {
+    return (
+      <div className="hidden lg:flex flex-col justify-center max-w-[560px] text-white">
+        <img src={PLATFORM_ICON} alt="Maamulka" className="w-24 h-24 rounded-[26px] shadow-[0_18px_44px_-10px_rgba(0,0,0,0.55)] mb-8" />
+        <p className="text-[12px] font-bold tracking-[0.28em] uppercase text-[#FFC94A] mb-4">Nidaamka Maamulka Dugsiyada</p>
+        <h1 className="text-[52px] xl:text-[60px] font-extrabold leading-[1.05]">Maamulka</h1>
+        <p className="mt-4 text-[20px] font-medium text-white/90 leading-relaxed">
+          Ardayda, natiijooyinka, xaadirinta iyo lacagaha dugsigaaga, <span className="text-[#FFC94A] font-bold">hal meel</span>.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="hidden lg:flex flex-col justify-center max-w-[560px] text-white">
       <div className="w-24 h-24 rounded-full bg-white shadow-[0_12px_40px_-8px_rgba(0,0,0,0.6)] ring-4 ring-[#FCA700] flex items-center justify-center overflow-hidden mb-8">

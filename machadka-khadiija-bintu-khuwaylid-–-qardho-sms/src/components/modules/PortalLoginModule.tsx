@@ -6,6 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ROLE_LABELS_SOMALI } from '../../utils/rbac';
+import { isPlatformHost, PLATFORM_ICON } from '../../utils/siteBrand';
 import { User, Eye, EyeOff, Building2, GraduationCap, AlertCircle, Phone, Shield, Loader2, Lock, ArrowRight, ShieldCheck } from 'lucide-react';
 
 interface PortalLoginModuleProps {
@@ -78,11 +79,15 @@ export const PortalLoginModule: React.FC<PortalLoginModuleProps> = ({ onSuccess,
   const labelCls = 'flex items-baseline justify-between text-[12px] font-bold text-[#0F2A27] dark:text-slate-200 mb-2 ml-0.5';
   const labelEn = 'text-[10px] font-semibold tracking-wide uppercase text-slate-400';
   const year = new Date().getFullYear();
+  const platform = isPlatformHost();
 
   return (
     <div className={`w-full max-w-[420px] mx-auto ${isModal ? '' : overPhoto ? 'py-2' : 'px-4 py-8'}`}>
       {/* Brand header (telefoonka) */}
       <div className={`login-rise flex flex-col items-center text-center mb-6 ${overPhoto ? 'lg:hidden' : ''}`}>
+        {platform ? (
+          <img src={PLATFORM_ICON} alt="Maamulka" className="w-[84px] h-[84px] rounded-[24px] mb-4 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.6)]" />
+        ) : (
         <div className="relative mb-4">
           <span className="absolute inset-0 rounded-full bg-[#FCA700]/40 blur-xl" />
           <div className="relative w-[84px] h-[84px] rounded-full bg-white ring-4 ring-[#FCA700] shadow-[0_12px_30px_-8px_rgba(0,0,0,0.6)] flex items-center justify-center overflow-hidden">
@@ -93,16 +98,23 @@ export const PortalLoginModule: React.FC<PortalLoginModuleProps> = ({ onSuccess,
             )}
           </div>
         </div>
+        )}
         <p className={`text-[11px] font-bold tracking-[0.25em] uppercase ${overPhoto ? 'text-[#FBB72C]' : 'text-[#B57400]'}`}>
-          Maamulka · School Management
+          {platform ? 'Nidaamka Maamulka Dugsiyada' : 'Maamulka · School Management'}
         </p>
         <h1 className={`mt-1.5 text-[24px] font-extrabold leading-tight ${overPhoto ? 'text-white drop-shadow' : 'text-[#00463F] dark:text-teal-300'}`}>
-          Machadka Khadiija
-          <span className={overPhoto ? 'text-[#FCA700]' : ''}> Bintu Khuwaylid</span>
+          {platform ? (
+            'Maamulka'
+          ) : (
+            <>
+              Machadka Khadiija
+              <span className={overPhoto ? 'text-[#FCA700]' : ''}> Bintu Khuwaylid</span>
+            </>
+          )}
         </h1>
-        <p dir="rtl" lang="ar" className={`mt-1 text-[14px] font-semibold ${overPhoto ? 'text-white/85' : 'text-slate-600 dark:text-slate-300'}`}>
+        {!platform && <p dir="rtl" lang="ar" className={`mt-1 text-[14px] font-semibold ${overPhoto ? 'text-white/85' : 'text-slate-600 dark:text-slate-300'}`}>
           معهد خديجة بنت خويلد – قرطو
-        </p>
+        </p>}
       </div>
 
       {/* Card */}
@@ -243,7 +255,7 @@ export const PortalLoginModule: React.FC<PortalLoginModuleProps> = ({ onSuccess,
           {showForgotHelp && (
             <div className="-mt-1 p-3 rounded-xl bg-[#F2F7F6] dark:bg-slate-800 border border-[#E3EDEB] dark:border-slate-700 text-[11.5px] text-slate-600 dark:text-slate-300 flex items-center gap-2">
               <Phone className="w-3.5 h-3.5 text-[#005A51] dark:text-teal-400 shrink-0" />
-              <span>La xiriir xafiiska maamulka ee Machadka ({settings.phone}).</span>
+              <span>{platform ? 'La xiriir maamulka dugsigaaga si furaha laguugu cusboonaysiiyo.' : `La xiriir xafiiska maamulka ee Machadka (${settings.phone}).`}</span>
             </div>
           )}
 
@@ -271,7 +283,7 @@ export const PortalLoginModule: React.FC<PortalLoginModuleProps> = ({ onSuccess,
       {/* Footer + copyright */}
       <div className="login-rise mt-6 text-center space-y-1" style={{ animationDelay: '220ms' }}>
         <div className={`text-[11.5px] font-semibold ${overPhoto ? 'text-white/85' : 'text-slate-600 dark:text-slate-300'}`}>
-          {settings.institutionName}
+          {platform ? 'Koodhka dugsiga waxaad ka heli kartaa maamulka dugsigaaga.' : settings.institutionName}
         </div>
         <div className={`text-[11px] ${overPhoto ? 'text-white/70' : 'text-slate-500 dark:text-slate-400'}`}>
           © {year} <span className={`font-bold ${overPhoto ? 'text-[#FCA700]' : 'text-[#B57400]'}`}>Khadar C/laahi Saalax</span> · Maamulka. Xuquuqda oo dhan way dhowran tahay.

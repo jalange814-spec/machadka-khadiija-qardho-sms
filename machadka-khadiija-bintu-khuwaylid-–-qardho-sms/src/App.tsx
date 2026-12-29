@@ -25,6 +25,7 @@ import { SettingsModule } from './components/modules/SettingsModule';
 import { SupportModule } from './components/modules/SupportModule';
 import { StudentPortalModule } from './components/modules/StudentPortalModule';
 import { PortalLoginModule } from './components/modules/PortalLoginModule';
+import { isPlatformHost, PLATFORM_NAME } from './utils/siteBrand';
 import { LoginBackground, LoginHero } from './components/LoginBackground';
 import { BottomTabBar } from './components/layout/BottomTabBar';
 import { PrintModal } from './components/modals/PrintModal';
@@ -85,7 +86,7 @@ const AppContent: React.FC = () => {
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-8 py-6 shadow-md text-center space-y-2">
           <div className="w-8 h-8 rounded-full border-2 border-[#005A51] border-t-transparent animate-spin mx-auto" />
           <p className="text-sm font-bold text-[#005A51] dark:text-teal-400">
-            Machadka Khadiija Bintu Khuwaylid
+            {isPlatformHost() ? PLATFORM_NAME : 'Machadka Khadiija Bintu Khuwaylid'}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Waxaa la hubinayaa xogta akoonkaaga...
