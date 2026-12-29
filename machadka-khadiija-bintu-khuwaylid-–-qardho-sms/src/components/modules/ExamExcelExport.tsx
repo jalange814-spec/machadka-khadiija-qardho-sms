@@ -1,3 +1,4 @@
+import { schoolBrand } from '../../utils/schoolBrand';
 import * as XLSX from 'xlsx';
 import { getSubjectsForClass } from '../../utils/classSubjects';
 import { studentsForResults } from '../../utils/resultClass';
@@ -79,7 +80,7 @@ export function exportClassResultsExcel({ classId, examIds, classes, subjects, s
   ]);
 
   const title = [
-    [settings?.arabicName || 'معهد خديجة بنت خويلد – قرطو'],
+    [settings?.arabicName || schoolBrand(settings).arabic || schoolBrand(settings).name],
     [`نتائج ${cls?.name || ''} ${SHIFT_AR[cls?.shift || 'Subax'] || ''} — ${chosen.map((e) => e.title).join(' + ')}`],
     [],
   ];

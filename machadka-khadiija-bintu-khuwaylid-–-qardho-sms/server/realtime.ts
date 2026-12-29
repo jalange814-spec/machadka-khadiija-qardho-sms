@@ -12,6 +12,7 @@
  */
 
 import './env.ts';
+import { currentSchema, DEFAULT_SCHEMA } from './pg.ts';
 import { createRealtime, rawSql } from '@neon/realtime/server';
 
 function databaseName(): string {
@@ -36,7 +37,9 @@ export interface TicketsVersionRow {
 
 /** Read-only, deterministic, keyed by the kv_store primary key. */
 export function ticketsVersionQuery() {
-  return rawSql<TicketsVersionRow>(`SELECT key, md5(value) AS version FROM kv_store WHERE key = 'tickets'`);
+  const schema = currentSchema(); // magaca waxaa hubiyay runInSchema
+  const table = schema === DEFAULT_SCHEMA ? 'kv_store' : `"${schema}".kv_store`;
+  return rawSql<TicketsVersionRow>(`SELECT key, md5(value) AS version FROM ${table} WHERE key = 'tickets'`);
 }
 
 export async function sealTicketsVersion() {

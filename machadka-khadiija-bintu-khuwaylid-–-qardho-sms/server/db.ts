@@ -5,9 +5,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, withDirectClient, NOW_TEXT_SQL } from './pg.ts';
+import { db, withDirectClient, NOW_TEXT_SQL, inDefaultSchool, runInSchema, DEFAULT_SCHEMA } from './pg.ts';
 import { externalizeImages } from './storage.ts';
-import { hashPassword, isBcryptHash, verifyPassword } from './auth.ts';
+import { hashPassword, isBcryptHash, verifyPassword, sealTempPassword, generateTempPassword, generatePin } from './auth.ts';
 import {
   initialSettings,
   initialClasses,
@@ -290,7 +290,8 @@ export function sanitizeUser(row: DbUserRow): UserAccount {
   if (row.permissions) {
     try {
       const p = JSON.parse(row.permissions);
-      if (Array.isArray(p)) parsedPermissions = p;
+      // 'platform:*' waxaa bixiya server-ka oo keliya, laguma kaydin karo akoon
+      if (Array.isArray(p)) parsedPermissions = p.filter((x) => typeof x !== 'string' || !x.startsWith('platform:'));
     } catch {
       parsedPermissions = undefined;
     }
@@ -356,6 +357,9 @@ export function sanitizeStudent(
     deletedBy: row.deletedBy || undefined,
   };
 }
+
+/** Domain-ka email-ka gudaha ee akoonnada aan email lahayn (email dhab ah ma aha). */
+export const accountEmailDomain = (): string => (inDefaultSchool() ? 'machadkakhadiija.edu.so' : 'dugsi.maamulka.com');
 
 export async function getKv<T>(key: string, fallback: T): Promise<T> {
   const row = await db.prepare('SELECT value FROM kv_store WHERE key = ?').get(key) as { value: string } | undefined;
@@ -591,16 +595,23 @@ export async function syncTeacherUserAccounts(teachersList: Teacher[]): Promise<
 
     if (!existing) {
       const targetStatus: UserAccount['status'] = t.status === 'Resigned' ? 'Deactivated' : 'Active';
+      // Dugsiyada cusub: macallin kasta password u gaar ah (Super Admin-ku wuu arki karaa ilaa la beddelo).
+      const teacherPass = inDefaultSchool() ? defaultTeacherPass : generateTempPassword();
       await insertStmt.run(
         `USR-${t.id}`,
         await teacherUsernameFromName(t.fullName),
-        t.email || `${t.id.toLowerCase()}@machadkakhadiija.edu.so`,
-        hashPassword(defaultTeacherPass),
+        t.email || `${t.id.toLowerCase()}@${accountEmailDomain()}`,
+        hashPassword(teacherPass),
         t.fullName,
         t.photoUrl || null,
         t.id,
         targetStatus
       );
+      if (!inDefaultSchool()) {
+        await db
+          .prepare('UPDATE user_accounts SET tempPasswordEnc = ?, mustChangePassword = 1 WHERE id = ?')
+          .run(sealTempPassword(teacherPass), `USR-${t.id}`);
+      }
     } else if (existing.role === 'Teacher') {
       await updateMetaStmt.run(t.fullName, t.email || existing.email, t.photoUrl || null, t.id);
       if (!isBcryptHash(existing.passwordHash) && verifyPassword(defaultTeacherPass, existing.passwordHash)) {
@@ -665,6 +676,7 @@ export async function syncParentAccountForStudent(stu: {
       existingByPhoneOrUser.id
     );
   } else {
+    const parentPass = inDefaultSchool() ? defaultParentPass : generatePin();
     await db.prepare(`
       INSERT OR IGNORE INTO user_accounts (
         id, username, email, passwordHash, fullName, role,
@@ -673,12 +685,17 @@ export async function syncParentAccountForStudent(stu: {
     `).run(
       `USR-PAR-${stu.rollNumber || stu.id}`,
       parUsername,
-      `${(stu.rollNumber || stu.id).toLowerCase()}.parent@machadkakhadiija.edu.so`,
-      hashPassword(defaultParentPass),
+      `${(stu.rollNumber || stu.id).toLowerCase()}.parent@${accountEmailDomain()}`,
+      hashPassword(parentPass),
       stu.guardianName || `Waalidka ${stu.rollNumber}`,
       stu.id,
       JSON.stringify(mergedIds)
     );
+    if (!inDefaultSchool()) {
+      await db
+        .prepare('UPDATE user_accounts SET tempPasswordEnc = ?, mustChangePassword = 1 WHERE id = ?')
+        .run(sealTempPassword(parentPass), `USR-PAR-${stu.rollNumber || stu.id}`);
+    }
   }
 }
 
@@ -998,6 +1015,10 @@ export async function seedDatabaseIfEmpty(): Promise<void> {
 }
 
 export async function resetAllToSeed(): Promise<void> {
+  // Xogta tusaalaha waxay ka tirsan tahay machadka asalka ah; dugsi xog dhab ah leh waligeed lama tirtiro.
+  if (!inDefaultSchool() || (await getKv<boolean>('seed_disabled', false))) {
+    throw new Error('Tirtirka xogta waa la xiray: nidaamku xog dhab ah ayuu hayaa.');
+  }
   await db.exec(`
     DELETE FROM students;
     DELETE FROM user_accounts;
@@ -1023,14 +1044,15 @@ export async function getNextStudentSequence(): Promise<number> {
 export async function createStudentWithAccount(
   studentInput: Omit<Student, 'id' | 'portalUsername'> & { portalUsername?: string; portalPassword?: string }
 ): Promise<{ student: Student; initialPassword: string }> {
-  const classes = await getKv<SchoolClass[]>('classes', initialClasses);
+  const classes = await getKv<SchoolClass[]>('classes', []);
   const nextNum = await getNextStudentSequence();
-  const newId = `STU-2026-${String(nextNum).padStart(3, '0')}`;
+  const isDefault = inDefaultSchool();
+  const newId = `STU-${isDefault ? 2026 : new Date().getFullYear()}-${String(nextNum).padStart(3, '0')}`;
   const matchedClass = classes.find((c) => c.id === studentInput.classId);
   const issueDate = studentInput.idCardIssueDate || studentInput.admissionDate || new Date().toISOString().substring(0, 10);
   const expiryDate = studentInput.idCardExpiryDate || calculateSixYearExpiry(issueDate);
-  const uniqueUsername = generateMachadStudentUsername(newId);
-  const initialPassword = 'admin';
+  const uniqueUsername = isDefault ? generateMachadStudentUsername(newId) : newId.toLowerCase();
+  const initialPassword = isDefault ? 'admin' : generatePin();
   if (studentInput.photoUrl) studentInput = { ...studentInput, photoUrl: await externalizeImages(studentInput.photoUrl) };
 
   await db.prepare(`
@@ -1057,7 +1079,7 @@ export async function createStudentWithAccount(
     studentInput.guardianName || '',
     studentInput.guardianPhone || '',
     studentInput.guardianRelation || 'Aabbe (Father)',
-    studentInput.guardianAddress || 'Qardho',
+    studentInput.guardianAddress || (isDefault ? 'Qardho' : ''),
     studentInput.emergencyContact || studentInput.guardianPhone || '',
     studentInput.notes || '',
     uniqueUsername,
@@ -1074,13 +1096,17 @@ export async function createStudentWithAccount(
   `).run(
     `USR-${newId}`,
     uniqueUsername,
-    `${newId.toLowerCase()}@student.machadkakhadiija.edu.so`,
+    `${newId.toLowerCase()}@student.${accountEmailDomain()}`,
     hashPassword(initialPassword),
     studentInput.fullName,
     studentInput.photoUrl || null,
     newId,
     studentInput.status === 'Suspended' ? 'Suspended' : 'Active'
   );
+
+  if (!isDefault) {
+    await db.prepare('UPDATE user_accounts SET tempPasswordEnc = ? WHERE id = ?').run(sealTempPassword(initialPassword), `USR-${newId}`);
+  }
 
   // Also create or link a Parent account for this student's guardian
   await syncParentAccountForStudent({
@@ -1495,6 +1521,11 @@ async function moveMaleStudentsToHabeenOnce(): Promise<void> {
 }
 
 export async function initDatabase(): Promise<void> {
+  // Shaqooyinka bilowga (iyo xogta hal-marka ah) waxay khuseeyaan machadka asalka ah oo keliya.
+  await runInSchema(DEFAULT_SCHEMA, initDefaultSchool);
+}
+
+async function initDefaultSchool(): Promise<void> {
   await initSchema();
   await wipeAllDataOnce();
   await seedDatabaseIfEmpty();

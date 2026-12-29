@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from './schoolBrand';
 import {
   Student,
   SchoolClass,
@@ -23,6 +24,12 @@ import {
   SupportTicket,
   SchoolSettings,
 } from '../types';
+
+const INSTITUTE_USERS_SQL = `-- Default password hash corresponds to 'AdminPassword2026!'
+INSERT INTO \`users\` (\`full_name\`, \`email\`, \`password_hash\`, \`role\`, \`status\`) VALUES
+('Shiikh Cabdulqaadir Warsame', 'admin@machadkakhadiija.edu.so', '$2y$10$e7a9Nq.K8Wj9x2O8t7sYDeL3gC5f4rM.AdminPasswordHash2026', 'Super Admin', 'Active'),
+('Ustaad Cabdiraxmaan Cali', 'academic@machadkakhadiija.edu.so', '$2y$10$e7a9Nq.K8Wj9x2O8t7sYDeL3gC5f4rM.AdminPasswordHash2026', 'Academic Manager', 'Active'),
+('Cali Xasan Faarax', 'accountant@machadkakhadiija.edu.so', '$2y$10$e7a9Nq.K8Wj9x2O8t7sYDeL3gC5f4rM.AdminPasswordHash2026', 'Accountant', 'Active');`;
 
 export function generateMySQLScript(data: {
   settings: SchoolSettings;
@@ -49,9 +56,13 @@ export function generateMySQLScript(data: {
     return `'${String(str).replace(/'/g, "\\'")}'`;
   };
 
+  const brand = schoolBrand(data.settings);
   return `-- ==============================================================================
--- Machadka Khadiija Bintu Khuwaylid – Qardho, Puntland, Somalia
--- معهد خديجة بنت خويلد للعلوم الشرعية واللغة العربية - قرطو
+${
+    brand.isKhadiija
+      ? '-- Machadka Khadiija Bintu Khuwaylid – Qardho, Puntland, Somalia\n-- معهد خديجة بنت خويلد للعلوم الشرعية واللغة العربية - قرطو'
+      : `-- ${brand.name.replace(/\s+/g, ' ')}`
+  }
 -- Complete School Management System (SMS) Database Schema & Seed Data
 -- Compatible with MySQL 8.0+ and MariaDB 10.4+ (XAMPP / Production)
 -- Generated on: ${new Date().toISOString()}
@@ -63,11 +74,11 @@ SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
 SET time_zone = "+03:00"; -- East Africa Time (EAT - Somalia)
 
 -- 1. Create and select Database
-CREATE DATABASE IF NOT EXISTS \`machadka_school_db\`
+CREATE DATABASE IF NOT EXISTS \`${brand.sqlName}\`
   DEFAULT CHARACTER SET utf8mb4
   DEFAULT COLLATE utf8mb4_unicode_ci;
 
-USE \`machadka_school_db\`;
+USE \`${brand.sqlName}\`;
 
 -- ------------------------------------------------------------------------------
 -- Table: system_settings
@@ -114,11 +125,7 @@ CREATE TABLE \`users\` (
   \`created_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Default password hash corresponds to 'AdminPassword2026!'
-INSERT INTO \`users\` (\`full_name\`, \`email\`, \`password_hash\`, \`role\`, \`status\`) VALUES
-('Shiikh Cabdulqaadir Warsame', 'admin@machadkakhadiija.edu.so', '$2y$10$e7a9Nq.K8Wj9x2O8t7sYDeL3gC5f4rM.AdminPasswordHash2026', 'Super Admin', 'Active'),
-('Ustaad Cabdiraxmaan Cali', 'academic@machadkakhadiija.edu.so', '$2y$10$e7a9Nq.K8Wj9x2O8t7sYDeL3gC5f4rM.AdminPasswordHash2026', 'Academic Manager', 'Active'),
-('Cali Xasan Faarax', 'accountant@machadkakhadiija.edu.so', '$2y$10$e7a9Nq.K8Wj9x2O8t7sYDeL3gC5f4rM.AdminPasswordHash2026', 'Accountant', 'Active');
+${brand.isKhadiija ? INSTITUTE_USERS_SQL : '-- Akoonnada (users) laguma dhoofiyo password.'}
 
 -- ------------------------------------------------------------------------------
 -- Table: teachers
@@ -458,7 +465,7 @@ ${data.timetable
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ==============================================================================
--- End of Machadka Khadiija Bintu Khuwaylid Database Script
+-- End of ${brand.name.replace(/\s+/g, ' ')} Database Script
 -- ==============================================================================
 `;
 }

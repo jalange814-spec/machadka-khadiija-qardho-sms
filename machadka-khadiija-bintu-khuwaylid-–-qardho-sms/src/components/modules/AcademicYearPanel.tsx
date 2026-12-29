@@ -102,7 +102,7 @@ const RolloverWizard: React.FC<{ onDone: () => void }> = ({ onDone }) => {
     if (lv < 0) return '';
     const cands = allClasses
       .filter((x) => x.id !== c.id && (x.shift || 'Subax') === (c.shift || 'Subax') && levelOf(x) > lv && isBoys(x) === isBoys(c))
-      .sort((a, b) => levelOf(a) - levelOf(b));
+      .sort((a, b) => levelOf(a) - levelOf(b) || Number(b.section === c.section) - Number(a.section === c.section));
     return cands[0]?.id || '';
   };
 

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { AuditLog, RbacAction, RbacPermissionPolicy, UserAccount, UserRole } from '../../types';
@@ -11,7 +12,6 @@ import { ProfileImageUploader } from '../common/ProfileImageUploader';
 import { downloadCSV } from '../../utils/exportCsv';
 import { UserClassAccessModal } from './ClassAccessPanels';
 import {
-  RotateCcw,
   Key,
   Palette,
   Save,
@@ -122,7 +122,6 @@ export const SettingsModule: React.FC = () => {
     classes,
     classAccess,
     showToast,
-    resetToDefault,
     theme,
     toggleTheme,
     navigationIntent,
@@ -234,7 +233,6 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
   useEffect(() => {
     setForm(settings);
   }, [settings]);
-  const [confirmReset, setConfirmReset] = useState(false);
 
   // Audit & Login Activity filters
   const [auditFilter, setAuditFilter] = useState<'all' | 'login' | 'students' | 'staff' | 'changes'>('all');
@@ -441,7 +439,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
     const payload: Omit<UserAccount, 'id'> = {
       fullName: accountForm.fullName.trim(),
       username: accountForm.username.trim(),
-      email: accountForm.email.trim() || `${accountForm.username.trim()}@machadkakhadiija.edu.so`,
+      email: accountForm.email.trim() || (editingAccount?.email ?? ''),
       ...(accountForm.password.trim() ? { password: accountForm.password.trim() } : {}),
       role: accountForm.role,
       status: accountForm.status,
@@ -588,7 +586,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-2xs">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-4 pb-2 border-b border-slate-100 dark:border-slate-800">
-              Faahfaahinta Rasmiga ah ee Machadka
+              Faahfaahinta Rasmiga ah ee {schoolBrand(settings).kind}
             </h3>
 
             <form onSubmit={handleSaveGeneral} className="space-y-4 text-xs">
@@ -598,14 +596,14 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
                   currentImageUrl={form.logoUrl}
                   onImageChange={(url) => setForm({ ...form, logoUrl: url })}
                   type="logo"
-                  label="Astaanta Rasmiga ah ee Machadka (School Logo & Emblem)"
+                  label={`Astaanta Rasmiga ah ee ${schoolBrand(settings).kind} (School Logo & Emblem)`}
                   shape="circle"
                 />
               </div>
 
               <div>
                 <label className="block text-slate-600 dark:text-slate-400 font-semibold mb-1">
-                  Magaca Machadka (Somali / English):
+                  Magaca {schoolBrand(settings).kind} (Somali / English):
                 </label>
                 <input
                   type="text"
@@ -658,7 +656,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
 
               <div>
                 <label className="block text-slate-600 dark:text-slate-400 font-semibold mb-1">
-                  Goobta & Cinwaanka (Location in Qardho):
+                  {schoolBrand(settings).isKhadiija ? 'Goobta & Cinwaanka (Location in Qardho):' : 'Goobta & Cinwaanka (Location):'}
                 </label>
                 <input
                   type="text"
@@ -751,7 +749,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
                 <span>Nidaamka Midabada (Brand Palette)</span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Midabbada rasmiga ah ee Machadka Khadiija Bintu Khuwaylid ee Qardho:
+                {schoolBrand(settings).isKhadiija ? 'Midabbada rasmiga ah ee Machadka Khadiija Bintu Khuwaylid ee Qardho:' : 'Midabbada nidaamka:'}
               </p>
 
               <div className="space-y-2 text-xs">
@@ -780,44 +778,6 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
                 </div>
               </div>
             </div>
-
-            {/* Reset to Sample Data */}
-            <div className="bg-red-50/60 dark:bg-red-950/20 border border-red-200 dark:border-red-900/50 p-5 rounded-xl space-y-2 text-xs">
-              <h4 className="font-bold text-red-900 dark:text-red-300">Dib u Celi Xogta Asalka ah (Reset Data)</h4>
-              <p className="text-red-700 dark:text-red-400 leading-relaxed">
-                Tirtir wax ka beddel kasta oo aad samaysay oo dib ugu noqo xogtii asalka ahayd ee tusaalaha ahayd ee Qardho.
-              </p>
-              {confirmReset ? (
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      resetToDefault();
-                      setConfirmReset(false);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors"
-                  >
-                    Haa, Dib u Soo Celi
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(false)}
-                    className="px-3 py-1.5 font-semibold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
-                  >
-                    Ka noqo
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmReset(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-bold text-red-700 bg-white border border-red-300 hover:bg-red-100 rounded-lg transition-colors mt-1"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Dib u soo celi Xogta
-                </button>
-              )}
-            </div>
           </div>
         </div>
       )}
@@ -833,7 +793,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
                   Maamulka Akoonnada, Macallimiinta & Furayaasha (User Management)
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Qof kasta wuxuu ku soo galaa akoonkiisa u gaarka ah (bcrypt). Halkan ka maamul Maamulka, Macallimiinta, Machadka, Ardayda iyo Waalidiinta.
+                  Qof kasta wuxuu ku soo galaa akoonkiisa u gaarka ah (bcrypt). Halkan ka maamul Maamulka, Macallimiinta, {schoolBrand(settings).kind}, Ardayda iyo Waalidiinta.
                 </p>
               </div>
               <button
@@ -861,7 +821,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
                   },
                   {
                     id: 'institute',
-                    label: `Machadka (${userAccounts.filter((u) => u.role === 'Institute').length})`,
+                    label: `${schoolBrand(settings).kind} (${userAccounts.filter((u) => u.role === 'Institute').length})`,
                   },
                   {
                     id: 'portal',
@@ -1401,10 +1361,10 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
               </div>
               <div className="p-3 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900">
                 <span className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1 mb-1">
-                  <ShieldCheck className="w-3.5 h-3.5" /> Machadka (Institute)
+                  <ShieldCheck className="w-3.5 h-3.5" /> {schoolBrand(settings).kind} (Institute)
                 </span>
                 <p className="text-slate-600 dark:text-slate-400">
-                  Akoonka kormeerka machadka — akhriska guud ee waxbarashada iyo warbixinnada.
+                  Akoonka kormeerka {schoolBrand(settings).kind.toLowerCase()} — akhriska guud ee waxbarashada iyo warbixinnada.
                 </p>
               </div>
             </div>
@@ -1868,7 +1828,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
                   type="email"
                   value={accountForm.email}
                   onChange={(e) => setAccountForm({ ...accountForm, email: e.target.value })}
-                  placeholder="magaca@machadkakhadiija.edu.so"
+                  placeholder={schoolBrand(settings).isKhadiija ? 'magaca@machadkakhadiija.edu.so' : 'magaca@tusaale.com'}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                 />
               </div>

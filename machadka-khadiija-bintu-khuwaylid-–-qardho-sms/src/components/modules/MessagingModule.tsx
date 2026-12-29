@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Announcement } from '../../types';
@@ -83,7 +84,7 @@ export const MessagingModule: React.FC = () => {
             Farriimaha &amp; Ogeysiisyada (Internal Messaging &amp; Notices)
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Xiriirka tooska ah ee maamulka, macallimiinta, ardayda, iyo waalidiinta Machadka Khadiija.
+            Xiriirka tooska ah ee maamulka, macallimiinta, ardayda, iyo waalidiinta {schoolBrand(settings).isKhadiija ? 'Machadka Khadiija' : settings.institutionName}.
           </p>
         </div>
 

@@ -406,7 +406,7 @@ export const TeachersModule: React.FC = () => {
                     type="email"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    placeholder="macallin@machadka..."
+                    placeholder="macallin@tusaale.com"
                     className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-[#005A51]"
                   />
                 </div>

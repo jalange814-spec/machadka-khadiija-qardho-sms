@@ -6,6 +6,7 @@
 // The teacher's own dashboard: greeting with a daily responsibility reminder,
 // today's own timetable, two big actions (attendance and results) and today's
 // attendance summary. Teachers have no other modules.
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -55,6 +56,27 @@ const RESPONSIBILITY: Record<DayPart, string[]> = {
     'Ardaydaada ugu duceey habeenkan; ducada macallinku waa hadiyad aan muuqan.',
     'Casharka berri dib u eeg oo isu diyaari; diyaargarowgu waa amaano.',
     'Si fiican u naso: jidhkaaguna xaq ayuu kugu leeyahay, berrina cashar kale ayaa ku sugaya.',
+  ],
+};
+
+/** Dugsiyada caadiga ah (maadooyin kala duwan): erayo guud oo macallin kasta ku habboon. */
+const RESPONSIBILITY_GENERAL: Record<DayPart, string[]> = {
+  subax: [
+    'Subax wanaagsan! Casharka aad maanta dhigayso wuxuu dhisayaa mustaqbalka arday.',
+    'Casharka si cad u bilow: sheeg waxa ay ardaydu maanta baran doonaan.',
+    'Macallinku waa tusaale. Dhaqankaaga ayaa ah casharka ugu horreeya ee ardaydu arkaan.',
+    'Arday kasta magaciisa ku salaan; qofka la xushmeeyo wax buu bartaa.',
+  ],
+  galab: [
+    'Dulqaad u yeelo ardayga daahay; mararka qaar hal sharaxaad oo dheeraad ah ayaa ku filan.',
+    'Xaadiriska iyo buundooyinka si daacad ah oo waqtigooda ah u geli.',
+    'Su’aalaha ardayda naxariis ugu soo dhawee; su’aashu waa bilowga fahamka.',
+    'Cilmiga aad bixiso ma yaraado ee wuu kordhaa. Sii wad dadaalka, Macallin!',
+  ],
+  habeen: [
+    'Maanta shaqo fiican baad qabatay. Mahadsanid, Macallin!',
+    'Casharka berri dib u eeg oo isu diyaari; diyaargarowgu waa kala badh guusha.',
+    'Si fiican u naso, berrina cashar kale ayaa ku sugaya.',
   ],
 };
 
@@ -165,7 +187,7 @@ export const TeacherDashboardModule: React.FC = () => {
   const title = me?.gender === 'Female' ? 'Macallimad' : 'Macallin';
   const seed = (currentUser?.id || '').split('').reduce((n, ch) => n + ch.charCodeAt(0), 0);
   const dayOfYear = Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 86_400_000);
-  const list = RESPONSIBILITY[part];
+  const list = (schoolBrand(settings).isKhadiija ? RESPONSIBILITY : RESPONSIBILITY_GENERAL)[part];
   const reminder = list[(dayOfYear + seed) % list.length];
   const PartIcon = part === 'subax' ? Sun : part === 'galab' ? Sunset : Moon;
 

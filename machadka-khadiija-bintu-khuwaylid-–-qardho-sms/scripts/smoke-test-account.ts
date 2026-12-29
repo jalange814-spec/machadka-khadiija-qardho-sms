@@ -2,8 +2,10 @@
 // Credentials are written to .env.local (git-ignored) as SMOKE_TEST_USER / SMOKE_TEST_PASS.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { db, pool } from '../server/pg.ts';
+import { db, pool, useDefaultSchoolForScript } from '../server/pg.ts';
 import { hashPassword } from '../server/auth.ts';
+
+useDefaultSchoolForScript();
 
 const USER = 'zz-neon-smoke';
 const ID = 'USR-ZZ-NEON-SMOKE';

@@ -10,8 +10,10 @@
  * content hashes, and rows already holding /api/files URLs are left alone.
  */
 
-import { db, pool } from '../server/pg.ts';
+import { db, pool, useDefaultSchoolForScript } from '../server/pg.ts';
 import { externalizeImages, isDataImage, storageEnabled } from '../server/storage.ts';
+
+useDefaultSchoolForScript();
 
 const apply = process.argv.includes('--apply');
 

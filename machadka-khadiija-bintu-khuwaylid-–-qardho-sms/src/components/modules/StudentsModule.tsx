@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useState, useMemo, useEffect } from 'react';
 import { ProfileAvatar } from '../common/ProfileAvatar';
 import {
@@ -155,7 +156,7 @@ export const StudentsModule: React.FC = () => {
     guardianName: '',
     guardianPhone: '+252 90 7',
     guardianRelation: 'Aabbe (Father)',
-    guardianAddress: 'Xaafadda Daawad, Qardho',
+    guardianAddress: schoolBrand(settings).isKhadiija ? 'Xaafadda Daawad, Qardho' : '',
     emergencyContact: '+252 90 7',
     notes: '',
     portalUsername: '',
@@ -299,7 +300,7 @@ export const StudentsModule: React.FC = () => {
         s.guardianAddress,
       ];
     });
-    downloadCSV(`ardayda_machadka_khadiija_${new Date().toISOString().substring(0, 10)}.csv`, headers, rows);
+    downloadCSV(`ardayda_${schoolBrand(settings).slug}_${new Date().toISOString().substring(0, 10)}.csv`, headers, rows);
   };
 
   return (
@@ -1433,12 +1434,12 @@ export const StudentsModule: React.FC = () => {
                     />
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-slate-600 font-medium mb-1">Cinwaanka (Address in Qardho):</label>
+                    <label className="block text-slate-600 font-medium mb-1">{schoolBrand(settings).isKhadiija ? 'Cinwaanka (Address in Qardho):' : 'Cinwaanka (Address):'}</label>
                     <input
                       type="text"
                       value={formData.guardianAddress}
                       onChange={(e) => setFormData({ ...formData, guardianAddress: e.target.value })}
-                      placeholder="tusaale: Xaafadda Daawad, Qardho"
+                      placeholder={`tusaale: ${schoolBrand(settings).addressExamples[0]}`}
                       className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-[#005A51]"
                     />
                   </div>

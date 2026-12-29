@@ -38,7 +38,16 @@ export const levelOf = (c: SchoolClass) => {
       bestLen = l.length;
     }
   });
-  return best;
+  return best >= 0 ? best : numericLevel(n);
+};
+
+/** Dugsiyada magacyadoodu tiro yihiin: "Fasalka 3aad", "Grade 7", "Form 2" (= 8 + 2), "Xadaano" (= 0). */
+const numericLevel = (name: string) => {
+  if (/[\u0600-\u06FF]/.test(name)) return -1;
+  if (/xad+aano|nursery|\bkg\b|rawdh?a|roudha/i.test(name)) return 0;
+  const m = /\d{1,2}/.exec(name);
+  if (!m) return -1;
+  return Number(m[0]) + (/form|sare|secondary/i.test(name) ? 8 : 0);
 };
 
 export const isBoys = (c: SchoolClass) => /wiil/i.test(c.name);
@@ -59,7 +68,7 @@ export const AutoPromotion: React.FC = () => {
     if (lv < 0) return '';
     const cands = allClasses
       .filter((x) => x.id !== c.id && (x.shift || 'Subax') === (c.shift || 'Subax') && levelOf(x) > lv && isBoys(x) === isBoys(c))
-      .sort((a, b) => levelOf(a) - levelOf(b));
+      .sort((a, b) => levelOf(a) - levelOf(b) || Number(b.section === c.section) - Number(a.section === c.section));
     return cands[0]?.id || '';
   };
 

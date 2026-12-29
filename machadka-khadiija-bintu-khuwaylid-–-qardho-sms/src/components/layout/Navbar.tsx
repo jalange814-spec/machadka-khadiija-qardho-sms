@@ -111,8 +111,8 @@ export const Navbar: React.FC = () => {
   const isStudentOrParent = currentRole === 'Student' || currentRole === 'Parent';
 
   const { group: activeGroup, child: activeChild } = useMemo(
-    () => resolveBreadcrumb(currentRole, activeModule, activeChildKey),
-    [currentRole, activeModule, activeChildKey]
+    () => resolveBreadcrumb(currentRole, activeModule, activeChildKey, currentUser?.permissions),
+    [currentRole, activeModule, activeChildKey, currentUser?.permissions]
   );
 
   return (

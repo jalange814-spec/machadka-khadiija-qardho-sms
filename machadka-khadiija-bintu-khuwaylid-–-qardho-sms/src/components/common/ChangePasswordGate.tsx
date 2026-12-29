@@ -73,7 +73,7 @@ export const ChangePasswordGate: React.FC = () => {
 
           {[
             { label: 'Furaha hadda', value: current, set: setCurrent, ph: 'Furaha aad hadda ku gashay' },
-            { label: 'Furaha cusub', value: next, set: setNext, ph: 'tusaale: Qardho2026!' },
+            { label: 'Furaha cusub', value: next, set: setNext, ph: 'tusaale: Buug-Cusub27' },
             { label: 'Ku celi furaha cusub', value: confirm, set: setConfirm, ph: 'Mar kale qor' },
           ].map((f) => (
             <div key={f.label}>

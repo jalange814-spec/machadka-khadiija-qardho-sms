@@ -136,7 +136,7 @@ export const SupportModule: React.FC = () => {
     },
     {
       q: 'Sidee loogu shubaa database-ka (.sql) XAMPP phpMyAdmin gudaha Windows?',
-      a: 'Tag qaybta "Warbixinada & MySQL", guji "Soo Degso .sql" si aad u hesho faylka machadka_school_db.sql. Ka dib fur browser-kaaga cinwaanka http://localhost/phpmyadmin, guji Import tab, dooro faylka aad soo degsatay, ka dibna guji Import. Dhammaan miisaska iyo xogtu si buuxda ayay u samaysmi doonaan.',
+      a: 'Tag qaybta "Warbixinada & MySQL", guji "Soo Degso .sql" si aad u hesho faylka .sql-ka. Ka dib fur browser-kaaga cinwaanka http://localhost/phpmyadmin, guji Import tab, dooro faylka aad soo degsatay, ka dibna guji Import. Dhammaan miisaska iyo xogtu si buuxda ayay u samaysmi doonaan.',
     },
   ];
 

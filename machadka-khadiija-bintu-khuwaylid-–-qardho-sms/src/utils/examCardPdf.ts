@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from './schoolBrand';
+import type { SchoolBrand } from './schoolBrand';
 import { jsPDF } from 'jspdf';
 import { ExamCard, SchoolSettings } from '../types';
 
@@ -89,7 +91,7 @@ export function getExamCardMeta(settings: SchoolSettings): ExamCardMeta {
     validityStart,
     validityEnd,
     validityText: `${formatDateDMY(validityStart)} – ${formatDateDMY(validityEnd)}`,
-    administratorName: settings.examAdministratorName?.trim() || EXAM_CARD_DEFAULTS.administratorName,
+    administratorName: settings.examAdministratorName?.trim() || (schoolBrand(settings).isKhadiija ? EXAM_CARD_DEFAULTS.administratorName : settings.principalName || ''),
     administratorTitle: settings.examAdministratorTitle?.trim() || EXAM_CARD_DEFAULTS.administratorTitle,
   };
 }
@@ -107,6 +109,7 @@ function drawSingleExamCard(
   ctx: CanvasRenderingContext2D,
   card: ExamCard,
   meta: ExamCardMeta,
+  brand: SchoolBrand,
   logoImg: HTMLImageElement | null,
   x: number,
   y: number,
@@ -158,7 +161,7 @@ function drawSingleExamCard(
     ctx.font = `bold ${Math.round(logoSize * 0.42)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('MK', logoX + logoSize / 2, logoY + logoSize / 2);
+    ctx.fillText(brand.initials, logoX + logoSize / 2, logoY + logoSize / 2);
   }
   ctx.restore();
 
@@ -171,10 +174,10 @@ function drawSingleExamCard(
   ctx.textBaseline = 'top';
   ctx.fillStyle = GOLD;
   ctx.font = `bold ${isCompact ? 19 : 20}px Amiri, serif`;
-  ctx.fillText('معهد خديجة بنت خويلد – قرطو', titleX, y + (isCompact ? 14 : 10), titleMaxW);
+  ctx.fillText(brand.arabic, titleX, y + (isCompact ? 14 : 10), titleMaxW);
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `800 ${isCompact ? 19 : 22}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText('MACHADKA KHADIIJA BINTU KHUWAYLID – QARDHO', titleX, y + (isCompact ? 44 : 38), titleMaxW);
+  ctx.fillText(brand.upper, titleX, y + (isCompact ? 44 : 38), titleMaxW);
   ctx.fillStyle = '#E2F5EB';
   ctx.font = `700 ${isCompact ? 14 : 15}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillText('KAARKA OGOLAANSHAHA IMTIXAANKA', titleX, y + (isCompact ? 74 : 68), titleMaxW);
@@ -342,6 +345,7 @@ export async function generateExamCardsPdf(
 
   const logoImg = await tryLoadImage(settings.logoUrl);
   const meta = getExamCardMeta(settings);
+  const brand = schoolBrand(settings);
 
   for (let pIdx = 0; pIdx < pages.length; pIdx++) {
     if (pIdx > 0) {
@@ -357,7 +361,7 @@ export async function generateExamCardsPdf(
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillText(
-      `MACHADKA KHADIIJA BINTU KHUWAYLID – KAARARKA IMTIXAANKA (${cardsPerPage}/Bogga)`,
+      `${brand.upperShort} – KAARARKA IMTIXAANKA (${cardsPerPage}/Bogga)`,
       MARGIN_X,
       20
     );
@@ -385,6 +389,7 @@ export async function generateExamCardsPdf(
           ctx,
           card,
           meta,
+          brand,
           logoImg,
           cx,
           cy,
@@ -403,6 +408,7 @@ export async function generateExamCardsPdf(
           ctx,
           card,
           meta,
+          brand,
           logoImg,
           MARGIN_X,
           cy,
@@ -432,6 +438,7 @@ export function buildPrintableExamCardsHtml(
 ): string {
   const pages = chunkCardsForA4(cards, cardsPerPage);
   const meta = getExamCardMeta(settings);
+  const brand = schoolBrand(settings);
   const esc = (s: string) =>
     String(s || '')
       .replace(/&/g, '&amp;')
@@ -440,7 +447,7 @@ export function buildPrintableExamCardsHtml(
       .replace(/"/g, '&quot;');
   const logoHtml = settings.logoUrl
     ? `<div class="ec-logo"><img src="${esc(settings.logoUrl)}" alt="" /></div>`
-    : '<div class="ec-logo">MK</div>';
+    : `<div class="ec-logo">${esc(brand.initials)}</div>`;
 
   const pagesHtml = pages
     .map((pageCards, pIdx) => {
@@ -456,8 +463,8 @@ export function buildPrintableExamCardsHtml(
             <div class="ec-head">
               ${logoHtml}
               <div class="ec-titles">
-                <div class="ec-ar">معهد خديجة بنت خويلد – قرطو</div>
-                <div class="ec-name">MACHADKA KHADIIJA BINTU KHUWAYLID – QARDHO</div>
+                <div class="ec-ar">${esc(brand.arabic)}</div>
+                <div class="ec-name">${esc(brand.upper)}</div>
                 <div class="ec-sub">KAARKA OGOLAANSHAHA IMTIXAANKA · EXAMINATION ADMISSION CARD</div>
               </div>
               <div class="ec-badge"><div class="ec-year">${esc(card.academicYear)}</div><div>${esc(card.examTitle)}</div></div>
@@ -494,7 +501,7 @@ export function buildPrintableExamCardsHtml(
         pIdx === pages.length - 1 ? 'auto' : 'always'
       };">
         <div style="display:flex;justify-content:space-between;font-size:10px;color:#00723A;font-weight:700;margin-bottom:3mm;">
-          <span>Kaararka Imtixaanka · Machadka Khadiija Bintu Khuwaylid</span>
+          <span>Kaararka Imtixaanka · ${esc(brand.name)}</span>
           <span>Bogga ${pIdx + 1} / ${pages.length}</span>
         </div>
         <div style="${gridStyle}">${cardsHtml}</div>

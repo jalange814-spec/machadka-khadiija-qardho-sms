@@ -118,8 +118,10 @@ export function canAccessModule(
   userPermissions?: string[],
   policies?: RbacPermissionPolicy[]
 ): boolean {
-  if (role === 'Super Admin') return true;
   const perms = Array.isArray(userPermissions) ? userPermissions : [];
+  // Dugsiyada: maamulaha platform-ka oo keliya (calaamadda server-ka ayaa bixiya), Super Admin-ka dugsi kasta maya.
+  if (moduleId === 'schools') return perms.includes('platform:schools');
+  if (role === 'Super Admin') return true;
   // Rukhsado dheeri ah (sida 'students:create') ma beddelaan liiska qaybaha ee doorka.
   // Waa ka reeban tahay xadka adag ee macallinka: Super Admin ayaa si gaar ah u bixiya.
   const extras = perms.filter((p) => p.includes(':'));
@@ -156,7 +158,7 @@ export const ROLE_LABELS_SOMALI: Record<UserRole, string> = {
   Teacher: 'Macallinka (Teacher)',
   'HR Manager': 'Madaxa Shaqaalaha (HR Manager)',
   Receptionist: 'Soo-dhoweeyaha (Receptionist)',
-  Institute: 'Machadka (Institute View)',
+  Institute: 'Kormeere (Institute View)',
   Student: 'Ardayga (Student)',
   Parent: 'Waalidka (Parent / Guardian)',
 };

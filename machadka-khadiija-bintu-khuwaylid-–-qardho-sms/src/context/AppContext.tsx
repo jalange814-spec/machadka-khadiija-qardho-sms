@@ -55,22 +55,8 @@ import {
   SearchCategory,
   GlobalSearchResponse,
 } from '../types';
-import {
-  initialSettings,
-  initialClasses,
-  initialSubjects,
-  initialTeachers,
-  initialFeeStructures,
-  initialExams,
-  initialMarks,
-  initialAttendance,
-  initialStaffMembers,
-  initialLeaveRequests,
-  initialPayroll,
-  initialTimetableSlots,
-  initialAnnouncements,
-  initialSupportTickets,
-} from '../data/seedData';
+import { initialSettings } from '../data/instituteSettings';
+import { isPlatformHost, PLATFORM_SETTINGS } from '../utils/siteBrand';
 import { canAccessModule, getDefaultModuleForRole } from '../utils/rbac';
 import {
   calculateSixYearExpiry,
@@ -433,7 +419,6 @@ interface AppContextType {
   closePrint: () => void;
 
   // Reset & Toast
-  resetToDefault: () => Promise<void>;
   toast: string | null;
   showToast: (msg: string) => void;
 }
@@ -534,28 +519,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authenticatedStudentId, setAuthenticatedStudentId] = useState<string | null>(null);
   const [isPortalLoginModalOpen, setIsPortalLoginModalOpen] = useState<boolean>(false);
 
-  const [settings, setSettings] = useState<SchoolSettings>(initialSettings);
+  const [settings, setSettings] = useState<SchoolSettings>(() => (isPlatformHost() ? PLATFORM_SETTINGS : initialSettings));
   const [students, setStudents] = useState<Student[]>([]);
-  const [classes, setClasses] = useState<SchoolClass[]>(initialClasses);
-  const [subjects, setSubjects] = useState<Subject[]>(initialSubjects);
-  const [teachers, setTeachers] = useState<Teacher[]>(initialTeachers);
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>(initialAttendance);
-  const [exams, setExams] = useState<Examination[]>(initialExams);
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [exams, setExams] = useState<Examination[]>([]);
   const [examYears, setExamYears] = useState<Record<string, string>>({});
-  const [marks, setMarks] = useState<ExamMark[]>(initialMarks);
-  const [feeStructures, setFeeStructures] = useState<FeeStructure[]>(initialFeeStructures);
+  const [marks, setMarks] = useState<ExamMark[]>([]);
+  const [feeStructures, setFeeStructures] = useState<FeeStructure[]>([]);
   const [invoices, setInvoices] = useState<StudentInvoice[]>([]);
   const [payments, setPayments] = useState<FeePayment[]>([]);
   const [incomes, setIncomes] = useState<IncomeRecord[]>([]);
   const [expenses, setExpenses] = useState<ExpenseVoucher[]>([]);
-  const [staff, setStaff] = useState<StaffMember[]>(initialStaffMembers);
-  const [leaveRequests, setLeaveRequests] = useState<StaffLeaveRequest[]>(initialLeaveRequests);
-  const [payroll, setPayroll] = useState<PayrollRecord[]>(initialPayroll);
-  const [timetable, setTimetable] = useState<TimetableSlot[]>(initialTimetableSlots);
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<StaffLeaveRequest[]>([]);
+  const [payroll, setPayroll] = useState<PayrollRecord[]>([]);
+  const [timetable, setTimetable] = useState<TimetableSlot[]>([]);
   const [timetableConfig, setTimetableConfig] = useState<TimetableConfig | null>(null);
   const [classAccess, setClassAccess] = useState<Record<string, string[]>>({});
-  const [announcements, setAnnouncements] = useState<Announcement[]>(initialAnnouncements);
-  const [tickets, setTickets] = useState<SupportTicket[]>(initialSupportTickets);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [staffAttendance, setStaffAttendance] = useState<StaffAttendanceRecord[]>([]);
   const [examCardBatches, setExamCardBatches] = useState<ExamCardBatch[]>([]);
@@ -2950,21 +2935,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPrintModal(null);
   };
 
-  const resetToDefault = async () => {
-    try {
-      const res = await apiFetch('/api/admin/reset-seed', { method: 'POST' });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        showToast(body?.error || 'Dib u celinta xogtu way fashilantay.');
-        return;
-      }
-      await hydrateFromBackend(authToken, false);
-      showToast('Xogtii asalka ahayd ee tusaalaha ahayd ayaa dib loo soo celiyay.');
-    } catch {
-      showToast('Khalad shabakad ah ayaa dhacay dib u celinta xogta.');
-    }
-  };
-
   // Fasallada la tusayo: kuwa firfircoon; user aan maamul ahayn oo fasallo gaar ah loo furay -> kuwaas oo keliya
   const visibleClasses = (() => {
     const active = classes.filter((c) => c.isActive !== false);
@@ -3146,7 +3116,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         printModal,
         openPrint,
         closePrint,
-        resetToDefault,
         toast,
         showToast,
       }}

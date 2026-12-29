@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import { autoRemark } from '../../utils/autoRemark';
 import React, { useState, useEffect, useRef } from 'react';
 import { ProfileAvatar } from '../common/ProfileAvatar';
@@ -32,6 +33,7 @@ export const PrintModal: React.FC = () => {
     showToast,
   } = useApp();
 
+  const brand = schoolBrand(settings);
   const printSurfaceRef = useRef<HTMLDivElement>(null);
   const [printFallbackNotice, setPrintFallbackNotice] = useState<string | null>(null);
 
@@ -128,7 +130,7 @@ export const PrintModal: React.FC = () => {
 <html lang="so">
 <head>
   <meta charset="UTF-8" />
-  <title>Daabacaadda Machadka Khadiija Bintu Khuwaylid</title>
+  <title>Daabacaadda ${brand.name.replace(/[<>&]/g, '')}</title>
   ${headStyles}
   <style>
     @page { margin: 10mm; }
@@ -183,7 +185,7 @@ export const PrintModal: React.FC = () => {
     const a = document.createElement('a');
     a.href = url;
     const label = student?.id || printModal?.payment?.id || printModal?.type || 'document';
-    a.download = `Machadka_${label}.html`;
+    a.download = `${brand.isKhadiija ? 'Machadka' : brand.slug}_${label}.html`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -564,10 +566,10 @@ export const PrintModal: React.FC = () => {
                       />
                       <div className="text-center flex-1">
                         <h4 className="text-[12px] font-bold uppercase tracking-wide leading-tight">
-                          Machadka Khadiija Bintu Khuwaylid
+                          {brand.name}
                         </h4>
                         <p className="text-[11px] font-arabic text-amber-300 leading-tight">
-                          معهد خديجة بنت خويلد – قرطو
+                          {brand.arabic}
                         </p>
                         <span className="text-[9px] text-teal-100 tracking-wider">
                           KAARKA AQOONSIGA ARDAYGA (STUDENT ID)
@@ -661,7 +663,7 @@ export const PrintModal: React.FC = () => {
                     {/* ID Footer & Barcode Simulation */}
                     <div className="mt-3 pt-2.5 border-t border-dashed border-slate-300 flex items-center justify-between text-[10px] text-slate-500">
                       <div>
-                        <span>Maamul Machadka: </span>
+                        <span>Maamul{brand.isKhadiija ? ' Machadka' : 'ka'}: </span>
                         <span className="font-mono-numbers font-semibold text-slate-800">{settings.phone}</span>
                       </div>
 
@@ -683,7 +685,7 @@ export const PrintModal: React.FC = () => {
                   })()}
 
                   <div className="bg-amber-400 py-1 text-center text-[9px] font-bold text-slate-900 tracking-wider">
-                    QARDHO, KARKAAR, PUNTLAND – SOMALIA
+                    {brand.placeUpper || brand.upperShort}
                   </div>
                 </div>
               </div>
@@ -718,7 +720,7 @@ export const PrintModal: React.FC = () => {
                 {/* Body Content */}
                 <div className="py-6 space-y-4 text-xs leading-relaxed text-slate-700">
                   <p className="text-center italic font-serif text-sm">
-                    Waxaa halkan lagu caddaynayaa in ardayadda / ardayga hoos ku xusan uu si rasmi ah uga diiwaangashan yahay Machadka Khadiija Bintu Khuwaylid ee magaalada Qardho.
+                    Waxaa halkan lagu caddaynayaa in ardayadda / ardayga hoos ku xusan uu si rasmi ah uga diiwaangashan yahay {brand.isKhadiija ? 'Machadka Khadiija Bintu Khuwaylid ee magaalada Qardho' : brand.name}.
                   </p>
 
                   <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 space-y-2">
@@ -783,7 +785,7 @@ export const PrintModal: React.FC = () => {
                         {settings.institutionName}
                       </h3>
                       <p className="text-[11px] font-arabic text-amber-600">{settings.arabicName}</p>
-                      <p className="text-[10px] text-slate-500">Qardho, Karkaar, Puntland</p>
+                      <p className="text-[10px] text-slate-500">{brand.place}</p>
                     </div>
                   </div>
                   <div className="text-right">
@@ -1004,7 +1006,7 @@ export const PrintModal: React.FC = () => {
                   </div>
                   <div>
                     <div className="h-10 border-b border-slate-300"></div>
-                    <span className="font-semibold text-slate-700 block mt-1">Maamulaha Guud ee Machadka</span>
+                    <span className="font-semibold text-slate-700 block mt-1">Maamulaha Guud ee {brand.kind}</span>
                   </div>
                 </div>
               </div>
@@ -1159,7 +1161,7 @@ export const PrintModal: React.FC = () => {
 
                       <div>
                         <div className="h-9 border-b border-slate-400"></div>
-                        <span className="font-bold text-slate-700 block mt-1">Maamulaha Guud ee Machadka</span>
+                        <span className="font-bold text-slate-700 block mt-1">Maamulaha Guud ee {brand.kind}</span>
                       </div>
                     </div>
                   </div>
@@ -1291,7 +1293,7 @@ export const PrintModal: React.FC = () => {
                         {settings.arabicName}
                       </p>
                       <p className="text-[10px] text-slate-500">
-                        Qardho, Karkaar, Puntland, Somalia · Sannad-Dugsiyadeedka {settings.academicYear}
+                        {brand.isKhadiija ? 'Qardho, Karkaar, Puntland, Somalia · ' : brand.place ? `${brand.place} · ` : ''}Sannad-Dugsiyadeedka {settings.academicYear}
                       </p>
                     </div>
                   </div>
@@ -1308,7 +1310,7 @@ export const PrintModal: React.FC = () => {
                 {/* Notice text */}
                 <div className="bg-teal-50/60 p-3 rounded-lg border border-teal-200 text-teal-900 text-[11px] leading-relaxed">
                   <strong className="block mb-0.5 text-[#005A51]">Ogeysiiska Waalidka & Ardayga:</strong>
-                  Warqaddani waxay xambaarsan tahay magaca gelitaanka (Username) iyo erey-sirta (Password) aad kaga geli karto nidaamka dhijitaalka ah ee Machadka Khadiija Bintu Khuwaylid. Fadlan sir u xafid.
+                  Warqaddani waxay xambaarsan tahay magaca gelitaanka (Username) iyo erey-sirta (Password) aad kaga geli karto nidaamka dhijitaalka ah ee {brand.name}. Fadlan sir u xafid.
                 </div>
 
                 {/* Student Bio */}

@@ -23,6 +23,7 @@ import { MessagingModule } from './components/modules/MessagingModule';
 import { ReportsModule } from './components/modules/ReportsModule';
 import { SettingsModule } from './components/modules/SettingsModule';
 import { SupportModule } from './components/modules/SupportModule';
+import { SchoolsModule } from './components/modules/SchoolsModule';
 import { StudentPortalModule } from './components/modules/StudentPortalModule';
 import { PortalLoginModule } from './components/modules/PortalLoginModule';
 import { isPlatformHost, PLATFORM_NAME } from './utils/siteBrand';
@@ -188,6 +189,7 @@ const AppContent: React.FC = () => {
           {resolvedModule === 'reports' && <ReportsModule />}
           {resolvedModule === 'settings' && <SettingsModule />}
           {resolvedModule === 'support' && <SupportModule />}
+          {resolvedModule === 'schools' && <SchoolsModule />}
         </main>
       </div>
 

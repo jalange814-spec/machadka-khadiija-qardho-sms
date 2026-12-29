@@ -77,6 +77,8 @@ export interface TokenPayload {
   role: string;
   linkedStudentId?: string;
   tokenVersion?: number;
+  /** Dugsiga token-ku ka tirsan yahay; maqan = machadka asalka ah */
+  school?: string;
   iat: number;
   exp: number;
 }
@@ -166,4 +168,9 @@ export function generateTempPassword(): string {
     Array.from({ length: n }, () => set[crypto.randomInt(set.length)]).join('');
   const word = pick(letters, 4);
   return word[0].toUpperCase() + word.slice(1) + pick(digits, 4);
+}
+
+/** Password-ka bilowga ah ee ardayda iyo waalidiinta dugsiyada cusub: 6 tiro oo random ah. */
+export function generatePin(): string {
+  return String(crypto.randomInt(100000, 1000000));
 }

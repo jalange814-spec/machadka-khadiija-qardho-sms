@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ExpenseVoucher, FeePayment, IncomeRecord } from '../../types';
@@ -363,7 +364,7 @@ export const FinanceModule: React.FC = () => {
           ];
         }),
       ];
-      downloadCSV(`dakhliyada_machadka_khadiija_${new Date().toISOString().substring(0, 10)}.csv`, headers, rows);
+      downloadCSV(`dakhliyada_${schoolBrand(settings).slug}_${new Date().toISOString().substring(0, 10)}.csv`, headers, rows);
     } else {
       const headers = [
         'Voucher ID',
@@ -387,7 +388,7 @@ export const FinanceModule: React.FC = () => {
         e.referenceNo,
         e.status,
       ]);
-      downloadCSV(`kharashaadka_machadka_khadiija_${new Date().toISOString().substring(0, 10)}.csv`, headers, rows);
+      downloadCSV(`kharashaadka_${schoolBrand(settings).slug}_${new Date().toISOString().substring(0, 10)}.csv`, headers, rows);
     }
   };
 
@@ -483,7 +484,7 @@ export const FinanceModule: React.FC = () => {
           >
             ${netBalance.toFixed(2)}
           </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Sanduuqa Machadka Qardho</p>
+          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">{schoolBrand(settings).isKhadiija ? 'Sanduuqa Machadka Qardho' : `Sanduuqa ${schoolBrand(settings).kind}`}</p>
         </div>
       </div>
 

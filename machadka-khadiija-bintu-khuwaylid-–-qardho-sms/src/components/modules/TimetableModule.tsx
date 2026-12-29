@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { TimetableImport } from './TimetableImport';
@@ -361,7 +362,7 @@ export const TimetableModule: React.FC = () => {
     w.document.close();
   };
   const header = (sub: string) =>
-    `<h1>${settings.institutionName || 'Machadka Khadiija Bintu Khuwaylid – Qardho'}</h1><h2>Jadwalka Casharada · ${sub}</h2>`;
+    `<h1>${settings.institutionName || schoolBrand(settings).name}</h1><h2>Jadwalka Casharada · ${sub}</h2>`;
 
   const gridHtml = (sh: StudyShift, cellFor: (day: Day, p: number) => TimetableSlot[], showClass: boolean) => {
     const times = timesOf(sh);

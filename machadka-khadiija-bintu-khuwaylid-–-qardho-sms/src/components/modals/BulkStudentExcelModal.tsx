@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useState, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { useApp } from '../../context/AppContext';
@@ -103,7 +104,8 @@ function findRawField(row: Record<string, unknown>, candidates: string[]): unkno
 }
 
 export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ isOpen, onClose }) => {
-  const { classes, students, addStudentsBatch } = useApp();
+  const { classes, students, addStudentsBatch, settings } = useApp();
+  const brand = schoolBrand(settings);
 
   const [selectedShift, setSelectedShift] = useState<StudyShift>('Subax');
   const shiftClasses = useMemo(
@@ -154,7 +156,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
         'Axmed Jaamac Cali',
         '+252 90 7711223',
         'Aabbe',
-        'Xaafadda Daawad, Qardho',
+        brand.addressExamples[0],
         '2011-05-14',
         'O+',
         '',
@@ -166,7 +168,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
         'Maxamed Yuusuf Faarax',
         '+252 90 7744556',
         'Aabbe',
-        'Xaafadda Xorgoble, Qardho',
+        brand.addressExamples[1],
         '2011-08-22',
         'A+',
         '',
@@ -178,7 +180,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
         'Saciid Warsame Shire',
         '+252 90 7799001',
         'Hooyo',
-        'Xaafadda Kubo, Qardho',
+        brand.addressExamples[2],
         '2012-01-10',
         'B+',
         '',
@@ -202,7 +204,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
     ];
 
     const guideRows = [
-      ['HAGE & TILMAAME QAABKA DIYAARINTA EXCEL-KA ARDAYDA (MACHADKA KHADIIJA)'],
+      [`HAGE & TILMAAME QAABKA DIYAARINTA EXCEL-KA ARDAYDA (${brand.isKhadiija ? 'MACHADKA KHADIIJA' : brand.upperShort})`],
       [''],
       ['Tiirka (Column Name)', 'Waa Qasab?', 'Qaabka Saxda ah / Tusaale', 'Faahfaahin (Explanation)'],
       ['Magaca Buuxa', 'HAA (Qasab)', 'Faadumo Axmed Jaamac', 'Magaca buuxa ee ardayga (Somali ama English oo kaliya). Haddii uu bannaanaado safka lama qaadanayo.'],
@@ -210,7 +212,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
       ['Magaca Waalidka', 'Maya (Talo)', 'Axmed Jaamac Cali', 'Magaca aabaha, hooyada, ama masuulka ardayga.'],
       ['Taleefanka Waalidka', 'HAA (Qasab)', '+252 90 7711223', 'Lambarka taleefanka waalidka si loola xiriiro.'],
       ['Xiriirka Waalidka', 'Maya (Default: Aabbe)', 'Aabbe / Hooyo / Eedo', 'Xiriirka masuulka la diiwaangelinayo.'],
-      ['Cinwaanka', 'Maya', 'Xaafadda Daawad, Qardho', 'Xaafadda iyo magaalada uu deggan yahay.'],
+      ['Cinwaanka', 'Maya', brand.addressExamples[0], 'Xaafadda iyo magaalada uu deggan yahay.'],
       ['Taariikhda Dhalashada', 'Maya', '2011-05-14', 'Qaabka YYYY-MM-DD (ama taariikhda caadiga ah ee Excel).'],
       ['Dhiigga', 'Maya (Default: O+)', 'O+, A+, B+, AB+, O-', 'Kooxda dhiigga ardayga.'],
       ['Roll No', 'Maya (Auto)', '115 (ama ka daa bannaan)', 'Haddii aad ka tagto bannaan, nidaamka ayaa si toos ah u samaynaya.'],
@@ -249,7 +251,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
         'Axmed Jaamac Cali',
         '+252 90 7711223',
         'Aabbe',
-        'Xaafadda Daawad, Qardho',
+        brand.addressExamples[0],
         '2011-05-14',
         'O+',
         '',
@@ -261,7 +263,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
         'Maxamed Yuusuf Faarax',
         '+252 90 7744556',
         'Aabbe',
-        'Xaafadda Xorgoble, Qardho',
+        brand.addressExamples[1],
         '2011-08-22',
         'A+',
         '',
@@ -337,7 +339,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
             'Aabbe';
           const guardianAddress =
             findField(row, ['Cinwaanka', 'Xaafadda', 'Address', 'guardianAddress']) ||
-            'Qardho, Karkaar';
+            brand.defaultAddress;
           const rollNumber = findField(row, ['Roll No', 'Roll', 'Roll Number', 'rollNumber']);
           const notes = findField(row, ['Xusuusin', 'Faallo', 'Notes', 'notes']);
 
@@ -402,7 +404,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
       guardianName: row.guardianName,
       guardianPhone: row.guardianPhone,
       guardianRelation: row.guardianRelation || 'Aabbe',
-      guardianAddress: row.guardianAddress || 'Qardho, Karkaar',
+      guardianAddress: row.guardianAddress || brand.defaultAddress,
       emergencyContact: row.guardianPhone,
       notes: row.notes || 'Lagu soo geliyay Excel (Bulk Import)',
       portalUsername: '',
@@ -639,7 +641,7 @@ export const BulkStudentExcelModal: React.FC<BulkStudentExcelModalProps> = ({ is
                         <td className="px-3 py-1.5 font-semibold">Cinwaanka, Dhalashada, Dhiigga, Roll No</td>
                         <td className="px-3 py-1.5 text-slate-400">Ikhtiyaari</td>
                         <td className="px-3 py-1.5">
-                          <code>Xaafadda Daawad, Qardho</code> · <code>2011-05-14</code> · <code>O+</code> · Roll No si toos ah ayaa loo sameeyaa haddii la banneeyo.
+                          <code>{brand.addressExamples[0]}</code> · <code>2011-05-14</code> · <code>O+</code> · Roll No si toos ah ayaa loo sameeyaa haddii la banneeyo.
                         </td>
                       </tr>
                     </tbody>

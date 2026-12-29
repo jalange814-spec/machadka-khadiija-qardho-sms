@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ExamCard, ExamCardBatch, SchoolSettings } from '../../types';
@@ -41,6 +42,7 @@ interface ExamCardGraphicProps {
 
 const ExamCardGraphic: React.FC<ExamCardGraphicProps> = ({ card, settings, compact }) => {
   const meta = getExamCardMeta(settings);
+  const brand = schoolBrand(settings);
   const fields: Array<{ label: string; value: string; mono?: boolean; green?: boolean }> = [
     { label: 'Fasalka · Class', value: `${card.className}${card.section ? ` (${card.section})` : ''}` },
     { label: 'Lambarka Roll-ka · Roll No.', value: card.rollNumber, mono: true },
@@ -68,15 +70,15 @@ const ExamCardGraphic: React.FC<ExamCardGraphicProps> = ({ card, settings, compa
                 }}
               />
             ) : (
-              <span className="text-[10px] font-bold text-[#00723A]">MK</span>
+              <span className="text-[10px] font-bold text-[#00723A]">{brand.initials}</span>
             )}
           </div>
           <div className="min-w-0">
             <div className="text-[11px] font-arabic font-bold text-[#FCA700] leading-tight truncate">
-              معهد خديجة بنت خويلد – قرطو
+              {brand.arabic}
             </div>
             <div className="text-[10px] font-extrabold tracking-tight leading-tight truncate">
-              MACHADKA KHADIIJA BINTU KHUWAYLID – QARDHO
+              {brand.upper}
             </div>
             <div className="text-[8.5px] text-emerald-100 font-bold uppercase tracking-wide leading-tight truncate">
               Kaarka Ogolaanshaha Imtixaanka · Examination Admission Card
@@ -1446,7 +1448,7 @@ export const ExamCardsModule: React.FC = () => {
                 >
                   <div className="flex items-center justify-between text-[10px] font-bold text-[#00723A] border-b border-slate-200 pb-1.5 mb-3">
                     <span>
-                      MACHADKA KHADIIJA BINTU KHUWAYLID – KAARARKA IMTIXAANKA ({printCardsPerPage}/Bog)
+                      {schoolBrand(settings).upperShort} – KAARARKA IMTIXAANKA ({printCardsPerPage}/Bog)
                     </span>
                     <span className="font-mono-numbers text-slate-500">
                       Bogga {pageIndex + 1} / {previewPages.length}

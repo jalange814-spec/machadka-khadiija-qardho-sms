@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import { autoRemark } from '../../utils/autoRemark';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getSubjectsForClass } from '../../utils/classSubjects';
@@ -1250,7 +1251,7 @@ export const ExamsModule: React.FC = () => {
                   Shahaadada Imtixaanka Rasmiga ah (Official Exam Certificates)
                 </h3>
                 <p className="text-slate-500 dark:text-slate-400">
-                  Soo saar oo daabac Shahaado Imtixaan oo leh shaabadda Machadka, darajada guud, iyo saxiixa maamulka.
+                  Soo saar oo daabac Shahaado Imtixaan oo leh shaabadda {schoolBrand(settings).kind}, darajada guud, iyo saxiixa maamulka.
                 </p>
               </div>
             </div>

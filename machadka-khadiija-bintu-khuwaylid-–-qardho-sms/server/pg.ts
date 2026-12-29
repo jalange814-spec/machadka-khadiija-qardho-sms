@@ -77,6 +77,8 @@ const COLUMN_NAMES = [
   'academicYear', 'examId', 'examTitle', 'className', 'examDate', 'cardsPerPage', 'studentCount',
   'cardCount', 'createdBy', 'createdByUsername', 'batchId', 'studentName', 'studentArabicName',
   'seatNumber',
+  // schools (diiwaanka dugsiyada)
+  'schemaName', 'schemaVersion', 'logoUrl',
 ];
 const CAMEL_BY_LOWER = new Map(COLUMN_NAMES.map((c) => [c.toLowerCase(), c]));
 
@@ -97,6 +99,68 @@ function outsideStrings(sql: string, fn: (chunk: string) => string): string {
     .split(/('(?:[^']|'')*')/g)
     .map((part, i) => (i % 2 === 1 ? part : fn(part)))
     .join('');
+}
+
+// ---------------------------------------------------------------------------
+// Dugsiyo badan: dugsi kasta wuxuu leeyahay Postgres schema u gaar ah
+// ---------------------------------------------------------------------------
+/** Machadka asalka ah (Khadiija): xogtiisu waxay ku jirtaa schema-ha caadiga ah, SQL-kiisana waxba lagama beddelo. */
+export const DEFAULT_SCHEMA = 'public';
+export const SCHOOL_SCHEMA_RE = /^school_[a-z0-9]{6,20}$/;
+const SCHOOL_TABLES = [
+  'students', 'user_accounts', 'audit_logs', 'kv_store', 'staff_attendance', 'exam_card_batches', 'exam_cards',
+];
+const schoolContext = new AsyncLocalStorage<{ schema: string }>();
+
+/** Wax kasta oo `fn` ka dhex dhaca (db, getKv, insertAuditLog ...) wuxuu taabtaa schema-ha dugsigan oo keliya. */
+export function runInSchema<T>(schema: string, fn: () => T): T {
+  if (schema !== DEFAULT_SCHEMA && !SCHOOL_SCHEMA_RE.test(schema)) throw new Error('Schema aan sax ahayn.');
+  return schoolContext.run({ schema }, fn);
+}
+
+/** Qoraallada gacanta laga ordo (scripts/) oo keliya: wax walba machadka asalka ah ha ku shaqeeyaan. */
+export function useDefaultSchoolForScript(): void {
+  schoolContext.enterWith({ schema: DEFAULT_SCHEMA });
+}
+
+/**
+ * Schema-ha codsigan. Haddii aan dugsi la cayimin waa la diidaa (fail closed): su'aal database oo aan
+ * dugsigeeda la aqoon waligeed yaanay si aamusnaan ah ugu dhicin xogta dugsi kale.
+ */
+export function currentSchema(): string {
+  const store = schoolContext.getStore();
+  if (!store) throw new Error('Dugsiga codsigan lama cayimin (runInSchema ayaa maqan).');
+  return store.schema;
+}
+export const inDefaultSchool = (): boolean => currentSchema() === DEFAULT_SCHEMA;
+
+const TABLE_REF_RE = new RegExp(`\\b(FROM|JOIN|INTO|UPDATE)(\\s+)(${SCHOOL_TABLES.join('|')})\\b`, 'gi');
+/** Shax aan schema lahayn oo ka hartay (tusaale shax cusub oo aan SCHOOL_TABLES lagu darin). */
+const UNQUALIFIED_RE = /\b(?:FROM|JOIN|INTO|UPDATE)\s+(?!SET\b|SELECT\b)[a-z_]/i;
+
+function qualifyTables(sql: string, schema: string): string {
+  const out = outsideStrings(sql, (chunk) =>
+    chunk.replace(TABLE_REF_RE, (_m, kw: string, ws: string, table: string) => `${kw}${ws}"${schema}".${table}`)
+  );
+  let leak = false;
+  outsideStrings(out, (chunk) => {
+    if (UNQUALIFIED_RE.test(chunk)) leak = true;
+    return chunk;
+  });
+  if (leak) throw new Error('SQL shax aan dugsi u gaar ahayn taabanaysa lama oggola.');
+  return out;
+}
+
+const translatedBySchema = new Map<string, Map<string, string>>();
+function sqlForCurrentSchool(sql: string): string {
+  const schema = currentSchema();
+  const base = translateSql(sql);
+  if (schema === DEFAULT_SCHEMA) return base;
+  let cache = translatedBySchema.get(schema);
+  if (!cache) translatedBySchema.set(schema, (cache = new Map()));
+  let out = cache.get(base);
+  if (out === undefined) cache.set(base, (out = qualifyTables(base, schema)));
+  return out;
 }
 
 const translated = new Map<string, string>();
@@ -133,7 +197,7 @@ type Param = string | number | boolean | null | undefined | bigint | Date;
 async function query(sql: string, params: Param[]): Promise<pg.QueryResult> {
   const runner = txClient.getStore() ?? pool;
   const values = params.map((p) => (p === undefined ? null : p));
-  return runner.query(translateSql(sql), values);
+  return runner.query(sqlForCurrentSchool(sql), values);
 }
 
 export interface RunResult {
@@ -170,7 +234,7 @@ export const db = {
   /** Runs one or more statements without parameters. */
   async exec(sql: string): Promise<void> {
     const runner = txClient.getStore() ?? pool;
-    await runner.query(translateSql(sql));
+    await runner.query(sqlForCurrentSchool(sql));
   },
 
   /**

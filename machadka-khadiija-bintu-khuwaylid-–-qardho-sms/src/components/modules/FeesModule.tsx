@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { FeePayment, StudentInvoice, FeeStructure } from '../../types';
@@ -262,7 +263,7 @@ export const FeesModule: React.FC = () => {
         inv.month,
       ];
     });
-    downloadCSV(`biilasha_machadka_khadiija_${new Date().toISOString().substring(0, 10)}.csv`, headers, rows);
+    downloadCSV(`biilasha_${schoolBrand(settings).slug}_${new Date().toISOString().substring(0, 10)}.csv`, headers, rows);
   };
 
   return (

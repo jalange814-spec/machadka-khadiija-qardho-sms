@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useState, useEffect, useRef } from 'react';
 import { ProfileAvatar } from '../common/ProfileAvatar';
 import {
@@ -430,7 +431,7 @@ export const StudentPortalModule: React.FC = () => {
   };
 
   const handleCopyCredentials = () => {
-    const text = `Machadka Khadiija Bintu Khuwaylid - Student Portal\nArdayga: ${currentStudent.fullName}\nID: ${currentStudent.id}\nUsername: ${studentUsername}\nWeb: ${window.location.origin}`;
+    const text = `${schoolBrand(settings).name} - Student Portal\nArdayga: ${currentStudent.fullName}\nID: ${currentStudent.id}\nUsername: ${studentUsername}\nWeb: ${window.location.origin}`;
     navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);

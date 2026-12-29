@@ -22,7 +22,21 @@ import {
   resetAllToSeed,
   DEFAULT_RBAC_POLICIES,
   syncTeacherUserAccounts,
+  accountEmailDomain,
 } from './server/db.ts';
+import { runInSchema, inDefaultSchool, DEFAULT_SCHEMA } from './server/pg.ts';
+import {
+  DEFAULT_SCHOOL_ID,
+  SchoolError,
+  createSchool,
+  findSchoolByCode,
+  findSchoolById,
+  initSchools,
+  listSchoolSummaries,
+  resetSchoolAdmin,
+  updateSchool,
+} from './server/schools.ts';
+import type { School } from './server/schools.ts';
 import type { DbStudentRow, DbUserRow } from './server/db.ts';
 import { externalizeImages, readStoredImage, storageEnabled, FILES_ROUTE_PREFIX } from './server/storage.ts';
 import { realtimeEnabled, realtimeUrl, sealTicketsVersion } from './server/realtime.ts';
@@ -36,6 +50,7 @@ import {
   sealTempPassword,
   openTempPassword,
   generateTempPassword,
+  generatePin,
 } from './server/auth.ts';
 import {
   calculateStudentExperience,
@@ -78,6 +93,8 @@ import type {
 interface AuthenticatedRequest extends Request {
   authUser?: UserAccount;
   authToken?: string;
+  /** Dugsiga uu token-ku ka tirsan yahay */
+  school?: School;
 }
 
 const ALL_USER_ROLES: UserRole[] = [
@@ -218,6 +235,27 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
     return;
   }
 
+  // Token-ku (saxiixan) wuxuu sheegayaa dugsiga; wax kasta oo ka dambeeya waxay ku dhex shaqeeyaan xogtiisa oo keliya.
+  const school = await findSchoolById(payload.school);
+  if (!school) {
+    res.status(401).json({ error: 'Dugsiga akoonkan lama helin. Fadlan dib u soo gal.' });
+    return;
+  }
+  if (school.status !== 'Active') {
+    res.status(403).json({ error: 'Adeegga dugsigan waa la hakiyay. La xiriir Maamulka.' });
+    return;
+  }
+  req.school = school;
+  await runInSchema(school.schemaName, () => authenticateInSchool(req, res, next, payload, token));
+}
+
+async function authenticateInSchool(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+  payload: NonNullable<ReturnType<typeof verifyAuthToken>>,
+  token: string
+): Promise<void> {
   const userRow = await db
     .prepare('SELECT * FROM user_accounts WHERE id = ?')
     .get(payload.userId) as unknown as DbUserRow | undefined;
@@ -261,7 +299,7 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
     }
   }
 
-  req.authUser = sanitizeUser(userRow);
+  req.authUser = withPlatformFlag(sanitizeUser(userRow), req.school);
   req.authToken = token;
 
   // Akoon "eegis kaliya" (read_only): wax walba wuu arki karaa, laakiin isbeddel ma samayn karo.
@@ -275,6 +313,34 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
     return;
   }
   next();
+}
+
+/** Dugsiga lagu qoro token cusub (machadka asalka ah: maqan, sidii hore). */
+const schoolClaim = (req: AuthenticatedRequest): string | undefined =>
+  req.school && req.school.id !== DEFAULT_SCHOOL_ID ? req.school.id : undefined;
+
+/**
+ * Maamulaha platform-ka (abuuraha dugsiyada): Super Admin-ka machadka asalka ah oo keliya, akoon "eegis kaliya" ahna maya.
+ * Super Admin-ka dugsi kale waligiis ma noqdo.
+ */
+function isPlatformAdmin(user: UserAccount | undefined, school: School | undefined): boolean {
+  return Boolean(
+    user && school?.id === DEFAULT_SCHOOL_ID && user.role === 'Super Admin' && !(user.permissions || []).includes('read_only')
+  );
+}
+
+/** Calaamad menu-ga keliya (client); server-ku had iyo jeer isPlatformAdmin ayuu ku hubiyaa. */
+function withPlatformFlag(user: UserAccount, school: School | undefined): UserAccount {
+  return isPlatformAdmin(user, school) ? { ...user, permissions: [...(user.permissions || []), 'platform:schools'] } : user;
+}
+
+async function requirePlatformAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+  if (isPlatformAdmin(req.authUser, req.school)) {
+    next();
+    return;
+  }
+  await recordUnauthorizedAccess(req, 'Dugsiyada', req.originalUrl, `Isku day maamulka dugsiyada: ${req.authUser?.username}.`);
+  res.status(403).json({ error: 'Forbidden: Maamulaha platform-ka oo keliya.' });
 }
 
 function requireRoles(allowedRoles: UserRole[], moduleName: string) {
@@ -370,7 +436,7 @@ export default app; // Vercel runs the exported app as one function (see scripts
 let databaseReady: Promise<void> | null = null;
 function ensureDatabase(): Promise<void> {
   if (!databaseReady) {
-    databaseReady = initDatabase().catch((err) => {
+    databaseReady = initDatabase().then(initSchools).catch((err) => {
       databaseReady = null; // let the next request try again
       throw err;
     });
@@ -467,7 +533,7 @@ const WEAK_PASSWORDS = new Set([
 function passwordPolicyError(password: string, username?: string): string | null {
   const pw = password || '';
   if (pw.length < 8) return 'Furaha sirta ah waa inuu ahaadaa ugu yaraan 8 xaraf.';
-  if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return 'Furaha sirta ah waa inuu leeyahay xarfo IYO tirooyin (tusaale: Qardho2026).';
+  if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return 'Furaha sirta ah waa inuu leeyahay xarfo IYO tirooyin (tusaale: Buug2027).';
   if (WEAK_PASSWORDS.has(pw.toLowerCase())) return 'Furahan aad buu u fudud yahay, fadlan dooro mid kale.';
   if (username && username.length >= 3 && pw.toLowerCase().includes(username.toLowerCase())) {
     return 'Furaha sirta ah yaanu ku jirin username-kaaga.';
@@ -492,7 +558,15 @@ function registerLoginFailure(key: string) {
 }
 
 app.post('/api/auth/login', async (req: Request, res: Response) => {
-  const { identifier, password, expectedRole, schoolCode } = req.body || {};
+  const rawCode = req.body?.schoolCode;
+  const code = typeof rawCode === 'string' ? rawCode.trim() : String(rawCode ?? '').trim();
+  const school = await findSchoolByCode(code);
+  // Koodh khaldan: dugsi lama garanayo, sidaas darteed waxba dugsi gaar ah looma qoro (schema default, eeg hoos).
+  await runInSchema(school?.schemaName ?? DEFAULT_SCHEMA, () => handleLogin(req, res, code, school));
+});
+
+async function handleLogin(req: Request, res: Response, cleanSchoolCode: string, school: School | undefined): Promise<void> {
+  const { identifier, password, expectedRole } = req.body || {};
   const cleanId = typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';
   const cleanPass = typeof password === 'string' ? password.trim() : '';
   const ipAddress = getClientIp(req);
@@ -506,7 +580,7 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
   }
 
   // Lockout: 5 isku day oo khaldan -> 15 daqiiqo xannibaad
-  const attemptKey = loginKey(cleanId, ipAddress);
+  const attemptKey = loginKey(cleanId, `${ipAddress}|${school?.id || 'x'}`);
   const attempt = loginAttempts.get(attemptKey);
   if (attempt && attempt.lockedUntil > Date.now()) {
     const mins = Math.ceil((attempt.lockedUntil - Date.now()) / 60000);
@@ -517,25 +591,30 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
     return;
   }
 
-  // School Code: waa in uu la mid noqdaa SCHOOL_CODE (default 8144)
-  const expectedSchoolCode = String(process.env.SCHOOL_CODE || '8144').trim();
-  const cleanSchoolCode = typeof schoolCode === 'string' ? schoolCode.trim() : String(schoolCode ?? '').trim();
-  if (cleanSchoolCode !== expectedSchoolCode) {
-    await insertAuditLog({
-      username: cleanId,
-      user: cleanId,
-      role: (expectedRole as UserRole) || 'Student',
-      action: 'LOGIN_FAILED',
-      module: 'Authentication',
-      resource: 'auth/login',
-      status: 'Failure',
-      details: `Isku day gelitaan fashilmay: School Code khaldan (${cleanId}).`,
-      ipAddress,
-    });
+  // School Code: wuxuu go'aamiyaa dugsiga uu qofku gelayo
+  if (!school) {
+    const known = await db.prepare('SELECT 1 FROM user_accounts WHERE lower(username) = ?').get(cleanId);
+    if (known) {
+      await insertAuditLog({
+        username: cleanId,
+        user: cleanId,
+        role: (expectedRole as UserRole) || 'Student',
+        action: 'LOGIN_FAILED',
+        module: 'Authentication',
+        resource: 'auth/login',
+        status: 'Failure',
+        details: `Isku day gelitaan fashilmay: School Code khaldan (${cleanId}).`,
+        ipAddress,
+      });
+    }
     res.status(401).json({
       success: false,
       message: cleanSchoolCode ? 'School Code-ka ma saxna.' : 'Fadlan geli School Code-ka.',
     });
+    return;
+  }
+  if (school.status !== 'Active') {
+    res.status(403).json({ success: false, message: 'Adeegga dugsigan waa la hakiyay. La xiriir Maamulka.' });
     return;
   }
 
@@ -754,8 +833,9 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
     );
   }
   const refreshedRow = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(userRow.id) as unknown as DbUserRow;
-  const sanitizedUser = sanitizeUser(refreshedRow);
+  const sanitizedUser = withPlatformFlag(sanitizeUser(refreshedRow), school);
   const token = signAuthToken({
+    school: school.id === DEFAULT_SCHOOL_ID ? undefined : school.id,
     userId: refreshedRow.id,
     username: refreshedRow.username,
     role: refreshedRow.role,
@@ -784,7 +864,7 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
     student: linkedStudentRow ? sanitizeStudent(linkedStudentRow, Boolean(refreshedRow.mustChangePassword)) : undefined,
     mustChangePassword: Boolean(refreshedRow.mustChangePassword),
   });
-});
+}
 
 app.post('/api/auth/logout', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.authUser!;
@@ -1808,7 +1888,8 @@ const handleAdminResetPassword = async (req: AuthenticatedRequest, res: Response
   const actor = req.authUser!;
   const requestedTemp = typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
   // Furaha bilowga ah ee ardayda waa 'admin'; ardaygu waa in uu beddelo marka uu soo galo (mustChangePassword = 1).
-  const tempPassword = requestedTemp || 'admin';
+  // Dugsiyada cusub: 6 tiro oo random ah halkii 'admin'.
+  const tempPassword = requestedTemp || (inDefaultSchool() ? 'admin' : generatePin());
 
   const stuRow = await db
     .prepare('SELECT * FROM students WHERE id = ? AND isDeleted = 0')
@@ -1840,7 +1921,7 @@ const handleAdminResetPassword = async (req: AuthenticatedRequest, res: Response
     `).run(
       `USR-${stuRow.id}`,
       uniqueUsername,
-      `${stuRow.id.toLowerCase()}@student.machadkakhadiija.edu.so`,
+      `${stuRow.id.toLowerCase()}@student.${accountEmailDomain()}`,
       hashPassword(tempPassword),
       stuRow.fullName,
       stuRow.photoUrl,
@@ -1981,6 +2062,7 @@ const handleChangePassword = async (req: AuthenticatedRequest, res: Response) =>
     const newToken =
       actor.id === updatedUserRow.id
         ? signAuthToken({
+            school: schoolClaim(req),
             userId: updatedUserRow.id,
             username: updatedUserRow.username,
             role: updatedUserRow.role,
@@ -1991,7 +2073,7 @@ const handleChangePassword = async (req: AuthenticatedRequest, res: Response) =>
     res.json({
       success: true,
       message: 'Furahaaga sirta ah si guul leh ayaa loo beddelay!',
-      user: sanitizeUser(updatedUserRow),
+      user: withPlatformFlag(sanitizeUser(updatedUserRow), req.school),
       ...(newToken ? { token: newToken } : {}),
     });
     return;
@@ -2045,6 +2127,7 @@ const handleChangePassword = async (req: AuthenticatedRequest, res: Response) =>
 
   const refreshed = await db.prepare('SELECT * FROM user_accounts WHERE id = ?').get(ownRow.id) as unknown as DbUserRow;
   const freshToken = signAuthToken({
+    school: schoolClaim(req),
     userId: refreshed.id,
     username: refreshed.username,
     role: refreshed.role,
@@ -2054,7 +2137,7 @@ const handleChangePassword = async (req: AuthenticatedRequest, res: Response) =>
   res.json({
     success: true,
     message: 'Furahaaga sirta ah si guul leh ayaa loo beddelay!',
-    user: sanitizeUser(refreshed),
+    user: withPlatformFlag(sanitizeUser(refreshed), req.school),
     token: freshToken,
   });
 };
@@ -2430,7 +2513,7 @@ app.post(
     `).run(
       newId,
       username,
-      body.email?.trim() || `${username}@machadkakhadiija.edu.so`,
+      body.email?.trim() || `${username}@${accountEmailDomain()}`,
       hashPassword(password),
       fullName,
       role,
@@ -2744,6 +2827,11 @@ app.post(
   requireRoles(['Super Admin'], 'Accounts & RBAC'),
   async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.authUser!;
+    if (!inDefaultSchool()) {
+      // Hal password oo la wada yaqaan (admin) looma oggola dugsiyada cusub.
+      res.status(400).json({ error: 'Dugsigan arday kasta wuxuu leeyahay password u gaar ah. Isticmaal "Dib u deji password" ee ardayda la doortay.' });
+      return;
+    }
     if (req.body?.confirm !== true) {
       res.status(400).json({ error: 'Xaqiijin ayaa loo baahan yahay.' });
       return;
@@ -3060,7 +3148,7 @@ app.get(
   requireAuth,
   requireRoles(ACCOUNT_ADMIN_ROLES, 'Messaging'),
   (_req: AuthenticatedRequest, res: Response) => {
-    res.json({ configured: whatsappConfigured, templateMode: Boolean(WHATSAPP_TEMPLATE_NAME) });
+    res.json({ configured: whatsappConfigured && inDefaultSchool(), templateMode: Boolean(WHATSAPP_TEMPLATE_NAME) });
   }
 );
 
@@ -3082,7 +3170,8 @@ app.post(
       res.status(400).json({ error: 'Dooro ugu yaraan hal macallin.' });
       return;
     }
-    if (!whatsappConfigured) {
+    // Lambarka WhatsApp waxaa iska leh machadka asalka ah; dugsi kale kuma diri karo.
+    if (!whatsappConfigured || !inDefaultSchool()) {
       res.status(400).json({ error: 'WhatsApp API lama dejin.', code: 'not_configured' });
       return;
     }
@@ -3858,6 +3947,89 @@ app.get('/api/exam-results/people/:id', requireAuth, requireRoles(YEAR_VIEW_ROLE
   res.json({ results });
 });
 
+
+// ============================================================
+// DUGSIYADA (platform): abuur, hakin, koodh, password-ka maamulaha
+// ============================================================
+const sendSchoolError = (res: Response, err: unknown) => {
+  if (err instanceof SchoolError) {
+    res.status(err.status).json({ error: err.message });
+    return;
+  }
+  throw err;
+};
+const logPlatform = (req: AuthenticatedRequest, action: AuditLog['action'], resource: string, details: string) => {
+  const actor = req.authUser!;
+  return insertAuditLog({
+    username: actor.username,
+    user: `${actor.fullName} (${actor.username})`,
+    role: actor.role,
+    action,
+    module: 'Dugsiyada',
+    resource,
+    status: 'Success',
+    details,
+    ipAddress: getClientIp(req),
+  });
+};
+
+app.get('/api/platform/schools', requireAuth, requirePlatformAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ schools: await listSchoolSummaries() });
+});
+
+app.post('/api/platform/schools', requireAuth, requirePlatformAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  const b = req.body || {};
+  const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  let logoUrl = typeof b.logoUrl === 'string' ? b.logoUrl.trim() : '';
+  if (logoUrl && !/^(data:image\/(png|jpe?g|webp);base64,|https:\/\/)/i.test(logoUrl)) logoUrl = '';
+  if (logoUrl.length > 4_000_000) {
+    res.status(413).json({ error: 'Astaantu aad bay u weyn tahay. Dooro sawir ka yar 3 MB.' });
+    return;
+  }
+  try {
+    if (logoUrl) logoUrl = await externalizeImages(logoUrl);
+    const out = await createSchool(
+      {
+        name: str(b.name),
+        arabicName: str(b.arabicName),
+        location: str(b.location),
+        phone: str(b.phone, 60),
+        academicYear: str(b.academicYear, 20),
+        code: str(b.code, 12),
+        adminName: str(b.adminName, 120),
+        adminUsername: str(b.adminUsername, 60),
+        logoUrl,
+      },
+      req.authUser!.username
+    );
+    await logPlatform(req, 'CREATE', `school:${out.school.id}`, `Dugsi cusub ayaa la abuuray: ${out.school.name} (koodh ${out.school.code}).`);
+    res.status(201).json({ school: { id: out.school.id, name: out.school.name, code: out.school.code }, admin: out.admin });
+  } catch (err) {
+    sendSchoolError(res, err);
+  }
+});
+
+app.patch('/api/platform/schools/:id', requireAuth, requirePlatformAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { name, code, status } = req.body || {};
+    const school = await updateSchool(String(req.params.id), { name, code: code === undefined ? undefined : String(code), status });
+    await logPlatform(req, 'UPDATE', `school:${school.id}`, `Dugsiga ${school.name}: koodh ${school.code}, xaalad ${school.status}.`);
+    res.json({ ok: true });
+  } catch (err) {
+    sendSchoolError(res, err);
+  }
+});
+
+app.post('/api/platform/schools/:id/reset-admin', requireAuth, requirePlatformAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const admin = await resetSchoolAdmin(String(req.params.id));
+    await logPlatform(req, 'PASSWORD_RESET', `school:${req.params.id}`, `Password-ka maamulaha dugsiga (${admin.username}) dib ayaa loo dejiyay.`);
+    res.json({ admin });
+  } catch (err) {
+    sendSchoolError(res, err);
+  }
+});
+
 // Live ticket updates (Neon Realtime). Returns a short-lived sealed query that
 // only reveals a fingerprint of the tickets collection; the browser re-fetches
 // GET /api/tickets (role-filtered) when it changes. Called again to renew.
@@ -4020,7 +4192,12 @@ app.post(
   requireRoles(ACCOUNT_ADMIN_ROLES, 'Settings'),
   async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.authUser!;
-    await resetAllToSeed();
+    try {
+      await resetAllToSeed();
+    } catch (err) {
+      res.status(409).json({ error: (err as Error).message });
+      return;
+    }
     await insertAuditLog({
       username: actor.username,
       user: `${actor.fullName} (${actor.username})`,

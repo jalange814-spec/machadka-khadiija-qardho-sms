@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { generateMySQLScript } from '../../utils/exportSql';
@@ -118,7 +119,7 @@ export const ReportsModule: React.FC = () => {
   ]);
 
   const handleDownloadSQL = () => {
-    downloadSQLFile('machadka_school_db.sql', sqlContent);
+    downloadSQLFile(`${schoolBrand(settings).sqlName}.sql`, sqlContent);
   };
 
   const handleCopySQL = () => {
@@ -235,10 +236,10 @@ export const ReportsModule: React.FC = () => {
                 </span>
               </div>
               <h3 className="text-base font-bold">
-                Soo Degso Faylka Dhismaha Database-ka: <code className="text-amber-300">machadka_school_db.sql</code>
+                Soo Degso Faylka Dhismaha Database-ka: <code className="text-amber-300">{schoolBrand(settings).sqlName}.sql</code>
               </h3>
               <p className="text-xs text-teal-100/90 max-w-2xl">
-                Wuxuu si toos ah u dhisayaa database-ka, dhammaan 14-ka miis (Tables), furayaasha xiriirka (Foreign Keys), iyo xogta tusaalaha ah ee Machadka Khadiija ee Qardho.
+                Wuxuu si toos ah u dhisayaa database-ka, dhammaan 14-ka miis (Tables), furayaasha xiriirka (Foreign Keys), {schoolBrand(settings).isKhadiija ? 'iyo xogta tusaalaha ah ee Machadka Khadiija ee Qardho.' : 'iyo xogta dugsigaaga.'}
               </p>
             </div>
 
@@ -278,7 +279,7 @@ export const ReportsModule: React.FC = () => {
                 <span>Fur phpMyAdmin & Import</span>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Ka fur browser-kaaga cinwaanka <code className="bg-slate-100 px-1 py-0.5 rounded text-amber-800">http://localhost/phpmyadmin</code>, guji qaybta <strong>Import</strong>, ka dibna dooro faylka <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-800">machadka_school_db.sql</code>.
+                Ka fur browser-kaaga cinwaanka <code className="bg-slate-100 px-1 py-0.5 rounded text-amber-800">http://localhost/phpmyadmin</code>, guji qaybta <strong>Import</strong>, ka dibna dooro faylka <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-800">{schoolBrand(settings).sqlName}.sql</code>.
               </p>
             </div>
 
@@ -299,7 +300,7 @@ export const ReportsModule: React.FC = () => {
             <div className="px-4 py-2.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between text-xs text-slate-400">
               <div className="flex items-center gap-2">
                 <Code className="w-3.5 h-3.5 text-teal-400" />
-                <span className="font-mono text-slate-200">machadka_school_db.sql</span>
+                <span className="font-mono text-slate-200">{schoolBrand(settings).sqlName}.sql</span>
                 <span className="text-[10px] text-slate-500 font-mono">({(sqlContent.length / 1024).toFixed(1)} KB)</span>
               </div>
 
@@ -324,7 +325,7 @@ export const ReportsModule: React.FC = () => {
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
           <div className="p-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
             <span className="font-bold text-slate-800">
-              Warbixinta Guud ee Ardayda Machadka ({students.length} Arday)
+              Warbixinta Guud ee Ardayda {schoolBrand(settings).kind} ({students.length} Arday)
             </span>
             <button
               onClick={handleDownloadStudentsCSV}

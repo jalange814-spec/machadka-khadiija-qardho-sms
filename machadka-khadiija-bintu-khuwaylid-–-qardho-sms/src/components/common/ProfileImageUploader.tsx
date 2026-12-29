@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { useApp } from '../../context/AppContext';
+import { schoolBrand } from '../../utils/schoolBrand';
+import { PLATFORM_ICON } from '../../utils/siteBrand';
 import React, { useRef, useState } from 'react';
 import { Camera, Upload, Link, Check, RefreshCw, X } from 'lucide-react';
 
@@ -12,12 +15,12 @@ interface ProfileImageUploaderProps {
   label?: string;
   shape?: 'circle' | 'square';
   type?: 'student' | 'teacher' | 'staff' | 'logo';
+  /** Sawirro diyaar ah oo la dooran karo (default: astaanta dugsiga hadda la joogo) */
+  presets?: string[];
 }
 
 // Only the school logo has a preset; people get an Islamic avatar until a real photo is uploaded.
-const PRESET_AVATARS: Partial<Record<NonNullable<ProfileImageUploaderProps['type']>, string[]>> = {
-  logo: ['/assets/aistudio/43023dc8-5420-4f4c-b252-3e7c97702259_4598f701.jpg'],
-};
+const INSTITUTE_LOGO = '/assets/aistudio/43023dc8-5420-4f4c-b252-3e7c97702259_4598f701.jpg';
 
 export const ProfileImageUploader: React.FC<ProfileImageUploaderProps> = ({
   currentImageUrl,
@@ -25,7 +28,9 @@ export const ProfileImageUploader: React.FC<ProfileImageUploaderProps> = ({
   label = 'Sawirka Profile-ka (Profile Picture)',
   shape = 'circle',
   type = 'student',
+  presets: presetsProp,
 }) => {
+  const { settings } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [urlValue, setUrlValue] = useState('');
@@ -64,7 +69,7 @@ export const ProfileImageUploader: React.FC<ProfileImageUploaderProps> = ({
     }
   };
 
-  const presets = PRESET_AVATARS[type] || [];
+  const presets = presetsProp ?? (type === 'logo' ? [schoolBrand(settings).isKhadiija ? INSTITUTE_LOGO : PLATFORM_ICON] : []);
 
   return (
     <div className="space-y-2.5">

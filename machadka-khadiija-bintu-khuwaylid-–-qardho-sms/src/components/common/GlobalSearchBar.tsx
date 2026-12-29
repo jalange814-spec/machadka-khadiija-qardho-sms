@@ -287,7 +287,7 @@ export const GlobalSearchBar: React.FC = () => {
         {!loading && !error && !query.trim() && category === 'all' && classId === 'all' && (
           <div className="p-5 text-center text-slate-500 dark:text-slate-400 space-y-1">
             <p className="font-semibold text-slate-700 dark:text-slate-300">
-              Raadinta Guud ee Machadka (Global Search)
+              Raadinta Guud (Global Search)
             </p>
             <p className="text-[11px]">
               Geli magac, ID arday/shaqaale, Roll No, taleefanka waalidka, fasal, maado, imtixaan, ama lambar rasiid.

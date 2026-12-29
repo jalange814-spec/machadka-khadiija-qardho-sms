@@ -1,3 +1,4 @@
+import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { classResult } from '../../utils/classAverage';
@@ -162,7 +163,7 @@ export const ResultSheetPaper: React.FC<{ data: ResultSheetData }> = ({ data }) 
       </div>
       <ResultTable data={data} />
       <div className="grid grid-cols-2 gap-8 pt-4 mt-4 border-t border-slate-200 text-xs text-center">
-        {['Macallinka Fasalka', 'Maamulaha Guud ee Machadka'].map((t) => (
+        {['Macallinka Fasalka', `Maamulaha Guud ee ${schoolBrand(settings).kind}`].map((t) => (
           <div key={t}>
             <div className="h-10 border-b border-slate-300"></div>
             <span className="font-semibold text-slate-700 block mt-1">{t}</span>

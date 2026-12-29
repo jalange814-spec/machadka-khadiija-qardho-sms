@@ -38,6 +38,7 @@ import {
   ShieldCheck,
   Lock,
   Bell,
+  School,
 } from 'lucide-react';
 import { RbacPermissionPolicy, UserRole } from '../types';
 import { canAccessModule } from '../utils/rbac';
@@ -547,6 +548,22 @@ export const NAVIGATION_GROUPS: NavParentGroup[] = [
         isVisible: (r) =>
           canAccessModule(r, 'reports') &&
           (r === 'Super Admin' || r === 'Administrator' || r === 'Academic Manager' || r === 'Accountant'),
+      },
+    ],
+  },
+  {
+    id: 'dugsiyada',
+    label: 'Dugsiyada',
+    shortLabel: 'Dugsiyada',
+    icon: School,
+    modules: ['schools'],
+    children: [
+      {
+        key: 'platform_schools',
+        label: 'Abuur & Maamul Dugsiyada',
+        module: 'schools',
+        icon: School,
+        isVisible: (r, p) => canAccessModule(r, 'schools', p),
       },
     ],
   },
