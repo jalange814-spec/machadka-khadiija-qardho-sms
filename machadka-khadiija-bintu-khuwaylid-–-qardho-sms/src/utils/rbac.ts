@@ -129,7 +129,8 @@ export function canAccessModule(
   // Hard limit: no policy or per-user module override can widen a teacher's access.
   if (role === 'Teacher' && !ROLE_ALLOWED_MODULES.Teacher.includes(moduleId)) return false;
   if ((role === 'Student' || role === 'Parent') && !ROLE_ALLOWED_MODULES[role].includes(moduleId)) return false;
-  const moduleOverrides = perms.filter((p) => !p.includes(':'));
+  // 'read_only' waa calaamad (eegis kaliya), ma aha qayb: yaysan beddelin liiska qaybaha doorka.
+  const moduleOverrides = perms.filter((p) => !p.includes(':') && p !== 'read_only');
   if (moduleOverrides.length > 0) {
     return moduleOverrides.includes(moduleId);
   }
