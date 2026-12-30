@@ -289,6 +289,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
   const [accountSearch, setAccountSearch] = useState<string>('');
 
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [accountPwError, setAccountPwError] = useState('');
   const [editingAccount, setEditingAccount] = useState<UserAccount | null>(null);
   const [confirmDeleteAccountId, setConfirmDeleteAccountId] = useState<string | null>(null);
   const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(new Set());
@@ -365,6 +366,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
       linkedStudentIds: [],
       permissions: [],
     });
+    setAccountPwError('');
     setIsAccountModalOpen(true);
   };
 
@@ -395,6 +397,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
       linkedStudentIds: linkedIds,
       permissions: Array.isArray(acc.permissions) ? acc.permissions : [],
     });
+    setAccountPwError('');
     setIsAccountModalOpen(true);
   };
 
@@ -425,7 +428,11 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
   const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!accountForm.fullName.trim() || !accountForm.username.trim()) return;
-    if (!editingAccount && accountForm.password.trim().length < 4) return;
+    if (!editingAccount && !/^(?=.*[A-Za-z])(?=.*[0-9]).{8,}$/.test(accountForm.password.trim())) {
+      setAccountPwError('Furaha sirta ah waa inuu leeyahay ugu yaraan 8 xaraf, xarfo IYO tirooyin (tusaale: Buug2027).');
+      return;
+    }
+    setAccountPwError('');
 
     const parentIds =
       accountForm.role === 'Parent'
@@ -457,7 +464,9 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
     if (editingAccount) {
       await updateUserAccount(editingAccount.id, payload);
     } else {
-      await addUserAccount(payload);
+      // Haddii server-ku diido (password daciif ah, username jira), foomku ha furnaado si loo saxo.
+      const created = await addUserAccount(payload);
+      if (!created) return;
     }
     setIsAccountModalOpen(false);
     setEditingAccount(null);
@@ -1813,12 +1822,19 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0}td:first-child{color:
                   <input
                     type="password"
                     required={!editingAccount}
-                    minLength={editingAccount ? undefined : 4}
+                    minLength={editingAccount ? undefined : 8}
+                    autoComplete="new-password"
                     value={accountForm.password}
-                    onChange={(e) => setAccountForm({ ...accountForm, password: e.target.value })}
-                    placeholder={editingAccount ? 'Bannee si uusan isbeddelin' : 'Ugu yaraan 4 xaraf'}
+                    onChange={(e) => {
+                      setAccountPwError('');
+                      setAccountForm({ ...accountForm, password: e.target.value });
+                    }}
+                    placeholder={editingAccount ? 'Bannee si uusan isbeddelin' : '8+ xaraf iyo tirooyin'}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono-numbers text-slate-900 dark:text-slate-100"
                   />
+                  {accountPwError && (
+                    <p role="alert" className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">{accountPwError}</p>
+                  )}
                 </div>
               </div>
 
