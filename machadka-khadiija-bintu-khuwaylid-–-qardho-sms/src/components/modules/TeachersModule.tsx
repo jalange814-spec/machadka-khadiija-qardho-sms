@@ -6,8 +6,9 @@
 import React, { useState, useEffect } from 'react';
 import { ProfileAvatar } from '../common/ProfileAvatar';
 import { useApp } from '../../context/AppContext';
-import { Teacher, Gender } from '../../types';
+import { Teacher, Gender, UserAccount } from '../../types';
 import { ProfileImageUploader } from '../common/ProfileImageUploader';
+import { TeacherPasswordModal } from '../modals/TeacherPasswordModal';
 import {
   BookOpen,
   UserPlus,
@@ -20,6 +21,7 @@ import {
   Edit,
   Trash2,
   CheckCircle,
+  Key,
 } from 'lucide-react';
 
 export const TeachersModule: React.FC = () => {
@@ -32,6 +34,7 @@ export const TeachersModule: React.FC = () => {
     classes,
     timetable,
     currentRole,
+    userAccounts,
     focusedRecordIntent,
     setFocusedRecordIntent,
     navigationIntent,
@@ -42,6 +45,10 @@ export const TeachersModule: React.FC = () => {
     currentRole === 'Super Admin' ||
     currentRole === 'Administrator' ||
     currentRole === 'HR Manager';
+
+  // Server-ku wuxuu password reset u oggol yahay labadan door oo keliya.
+  const canResetPasswords = currentRole === 'Super Admin' || currentRole === 'Administrator';
+  const [passwordTarget, setPasswordTarget] = useState<{ account: UserAccount; name: string } | null>(null);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
@@ -149,6 +156,9 @@ export const TeachersModule: React.FC = () => {
         {teachers.map((teacher) => {
           const assignedSubjects = subjects.filter((s) => s.teacherId === teacher.id);
           const teacherTimetable = timetable.filter((t) => t.teacherId === teacher.id);
+          const teacherAccount = canResetPasswords
+            ? userAccounts.find((u) => u.linkedTeacherId === teacher.id && u.role === 'Teacher')
+            : undefined;
           const calculatedHours = teacherTimetable.length; // Lessons assigned
 
           return (
@@ -233,6 +243,17 @@ export const TeachersModule: React.FC = () => {
 
                 {canManageTeachers && (
                   <div className="flex items-center gap-1">
+                    {teacherAccount && (
+                      <button
+                        onClick={() => setPasswordTarget({ account: teacherAccount, name: teacher.fullName })}
+                        title="Beddel password-ka macallinka"
+                        aria-label={`Beddel password-ka ${teacher.fullName}`}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 rounded-lg transition-colors"
+                      >
+                        <Key className="w-3.5 h-3.5" />
+                        Password
+                      </button>
+                    )}
                     <button
                       onClick={() => handleEdit(teacher)}
                       title="Wax ka beddel macallinka"
@@ -274,6 +295,14 @@ export const TeachersModule: React.FC = () => {
           );
         })}
       </div>
+
+      {passwordTarget && (
+        <TeacherPasswordModal
+          account={passwordTarget.account}
+          teacherName={passwordTarget.name}
+          onClose={() => setPasswordTarget(null)}
+        />
+      )}
 
       {/* Teacher Schedule Modal */}
       {inspectingScheduleTeacher && (
