@@ -46,7 +46,7 @@ interface Props {
 type Who = { teacherId: string; teacherName: string };
 
 export const TimetableImport: React.FC<Props> = ({ config, slots, subjects, onApply, onClose }) => {
-  const { classes, teachers } = useApp();
+  const { classes, teachers, timetable } = useApp();
   const [tables, setTables] = useState<ParsedTable[]>([]);
   const [classMap, setClassMap] = useState<Record<string, string[]>>({});
   const [whoMap, setWhoMap] = useState<Record<string, Who>>({});
@@ -59,7 +59,7 @@ export const TimetableImport: React.FC<Props> = ({ config, slots, subjects, onAp
     return c ? `${c.name}${c.section ? ` (${c.section})` : ''} · ${shiftOfClass(c)}` : id;
   };
   // dadka aan macallin diiwaangashan ahayn laakiin jadwalka hore ku jiray (tusaale maamulaha)
-  const otherNames = useMemo(() => [...new Set(slots.map((s) => (!s.teacherId && s.teacherName) || '').filter(Boolean))] as string[], [slots]);
+  const otherNames = useMemo(() => [...new Set([...timetable, ...slots].map((s) => (!s.teacherId && s.teacherName) || '').filter(Boolean))] as string[], [timetable, slots]);
 
   const handleFiles = async (files: FileList | null) => {
     if (!files?.length) return;
