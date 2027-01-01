@@ -6,7 +6,8 @@
 import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { TimetableImport } from './TimetableImport';
+import { TimetableImport, TimetableImportResult } from './TimetableImport';
+import { buildTimes, downloadTimetableExcel } from '../../utils/timetableTemplate';
 import { SchoolClass, StudyShift, Subject, TimetableConfig, TimetableSlot } from '../../types';
 import {
   ALL_DAYS,
@@ -33,6 +34,8 @@ import {
   Sunset,
   Moon,
   Undo2,
+  Upload,
+  Download,
   X,
   Lock,
 } from 'lucide-react';
@@ -72,8 +75,9 @@ export const TimetableModule: React.FC = () => {
     replaceTimetable,
     timetableConfig,
     saveTimetableConfig,
+    saveSubjectsBulk,
     classes,
-    subjects,
+    subjects: savedSubjects,
     teachers,
     settings,
     currentRole,
@@ -85,7 +89,10 @@ export const TimetableModule: React.FC = () => {
 
   const canEdit = currentRole === 'Super Admin' || currentRole === 'Administrator' || currentRole === 'Academic Manager';
   const isTeacherUser = currentRole === 'Teacher';
-  const config: TimetableConfig = timetableConfig || DEFAULT_TIMETABLE_CONFIG;
+  // Jadwal la soo geliyey oo aan weli la keydin: maadooyinka iyo dejinta cusub way la socdaan qabyada
+  const [pending, setPending] = useState<(TimetableImportResult & { before: TimetableSlot[] }) | null>(null);
+  const subjects = pending?.subjects || savedSubjects;
+  const config: TimetableConfig = pending?.config || timetableConfig || DEFAULT_TIMETABLE_CONFIG;
 
   const [view, setView] = useState<View>(isTeacherUser ? 'teacher' : 'whole');
   const [shift, setShift] = useState<StudyShift>('Subax');
@@ -101,11 +108,12 @@ export const TimetableModule: React.FC = () => {
   const [importOpen, setImportOpen] = useState(false);
   const [lastUnplaced, setLastUnplaced] = useState<{ lesson: Lesson; missing: number }[] | null>(null);
   const [cfgDraft, setCfgDraft] = useState<TimetableConfig>(config);
+  const [quick, setQuick] = useState<Partial<Record<StudyShift, { start: string; minutes: string }>>>({});
 
   useEffect(() => {
     if (!dirty) setDraft(timetable);
   }, [timetable, dirty]);
-  useEffect(() => setCfgDraft(config), [timetableConfig]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setCfgDraft(config), [timetableConfig, pending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (navigationIntent?.module !== 'timetable') return;
@@ -201,6 +209,7 @@ export const TimetableModule: React.FC = () => {
   const undo = () => {
     setHistory((h) => {
       if (h.length === 0) return h;
+      if (pending && h[h.length - 1] === pending.before) setPending(null);
       setDraft(h[h.length - 1]);
       setDirty(true);
       return h.slice(0, -1);
@@ -323,6 +332,34 @@ export const TimetableModule: React.FC = () => {
     }, 30);
   };
 
+  const applyImport = (res: TimetableImportResult) => {
+    const replaced = new Set(res.classIds);
+    setPending({ ...res, before: draft });
+    commit([...draft.filter((s) => !replaced.has(s.classId)), ...res.slots]);
+    setImportOpen(false);
+    setPicked(null);
+    setShift(shiftOfClass(classById.get(res.classIds[0])));
+    setView('whole');
+    showToast(`${res.slots.length} xiisadood ayaa qabyada galay (${replaced.size} fasal). Hubi, kaddibna riix Keydi.`);
+  };
+
+  const downloadExcel = (filled: boolean) =>
+    downloadTimetableExcel(
+      { classes: shiftClasses, shift, config, subjects, teachers, slots: filled ? draft : [] },
+      `Jadwal-${filled ? shift : `qaab-${shift}`}.xlsx`
+    );
+
+  const saveConfig = () => {
+    saveTimetableConfig(cfgDraft);
+    // waqtiga cusub ha gaaro casharada hore u keydsan (bogga ardayga iyo macallinka ayaa ka akhriya)
+    const next = timetable.map((s) => {
+      const t = cfgDraft.shifts[shiftOfClass(classById.get(s.classId))]?.times[s.period - 1];
+      return classById.has(s.classId) && t && t !== s.timeRange ? { ...s, timeRange: t } : s;
+    });
+    if (next.some((s, i) => s !== timetable[i])) replaceTimetable(next, 'Waqtiyada casharada waa la cusboonaysiiyay');
+    if (pending) setPending({ ...pending, config: cfgDraft });
+  };
+
   const clearShift = () => {
     if (!window.confirm(`Ka saar dhammaan casharada xilliga ${SHIFTS.find((s) => s.key === shift)?.label}?`)) return;
     commit(draft.filter((s) => shiftOfClass(classById.get(s.classId)) !== shift));
@@ -333,6 +370,11 @@ export const TimetableModule: React.FC = () => {
     const next = draft
       .filter((s) => classById.has(s.classId))
       .map((s) => ({ ...s, timeRange: timesOf(shiftOfClass(classById.get(s.classId)))[s.period - 1] || s.timeRange }));
+    if (pending) {
+      saveSubjectsBulk(pending.subjects, 'UPDATE', `Jadwal la soo geliyey: ${pending.created} maado cusub`);
+      if (JSON.stringify(pending.config) !== JSON.stringify(timetableConfig)) saveTimetableConfig(pending.config);
+      setPending(null);
+    }
     replaceTimetable(next, `Jadwalka waa la keydiyay (${next.length} cashar)`);
     setDirty(false);
     setHistory([]);
@@ -341,6 +383,7 @@ export const TimetableModule: React.FC = () => {
 
   const discard = () => {
     setDraft(timetable);
+    setPending(null);
     setDirty(false);
     setHistory([]);
     setPicked(null);
@@ -605,11 +648,13 @@ export const TimetableModule: React.FC = () => {
               <>
                 <button
                   onClick={() => setImportOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-[#00897B] hover:bg-[#00766a] rounded-lg"
                 >
-                  Soo geli jadwal (CSV)
+                  <Upload className="w-3.5 h-3.5" /> Soo geli jadwal (PDF, Excel, Word)
                 </button>
-                {importOpen && <TimetableImport onClose={() => setImportOpen(false)} />}
+                {importOpen && (
+                  <TimetableImport config={config} slots={draft} subjects={subjects} onApply={applyImport} onClose={() => setImportOpen(false)} />
+                )}
                 <button
                   onClick={() => runGenerate('shift')}
                   disabled={generating}
@@ -697,6 +742,22 @@ export const TimetableModule: React.FC = () => {
               <button onClick={() => printClasses(shiftClasses.map((c) => c.id))} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 dark:bg-slate-800">
                 <Printer className="w-3.5 h-3.5" /> Daabac fasallada
               </button>
+              <button
+                onClick={() => printClasses(classes.filter((c) => draft.some((s) => s.classId === c.id)).map((c) => c.id))}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 dark:bg-slate-800"
+              >
+                <Printer className="w-3.5 h-3.5" /> Daabac dhammaan
+              </button>
+              {canEdit && (
+                <>
+                  <button onClick={() => downloadExcel(false)} title="Qaab madhan oo aad buuxiso, kaddibna soo geliso" className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 dark:bg-slate-800">
+                    <Download className="w-3.5 h-3.5" /> Qaab madhan (Excel)
+                  </button>
+                  <button onClick={() => downloadExcel(true)} title="Jadwalka hadda ku jira, wax ka beddel oo dib u soo geli" className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 dark:bg-slate-800">
+                    <Download className="w-3.5 h-3.5" /> Jadwalka (Excel)
+                  </button>
+                </>
+              )}
               {canEdit && (
                 <button onClick={clearShift} className="inline-flex items-center gap-1 px-2 py-1 rounded text-red-600 bg-red-50">
                   <Trash2 className="w-3.5 h-3.5" /> Nadiifi xilliga
@@ -1005,6 +1066,45 @@ export const TimetableModule: React.FC = () => {
                       className="w-16 px-2 py-1 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded text-center"
                     />
                   </label>
+                  {(() => {
+                    const q = quick[sh.key] || { start: (sc.times[0] || '').split('-')[0].trim(), minutes: '40' };
+                    const times = buildTimes(q.start, Number(q.minutes), sc.periods);
+                    const set = (v: Partial<typeof q>) => setQuick({ ...quick, [sh.key]: { ...q, ...v } });
+                    return (
+                      <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <label className="flex-1">
+                            <span className="block text-slate-500 mb-0.5">Bilowga</span>
+                            <input
+                              type="time"
+                              value={q.start}
+                              onChange={(e) => set({ start: e.target.value })}
+                              className="w-full px-2 py-1 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded"
+                            />
+                          </label>
+                          <label className="w-24">
+                            <span className="block text-slate-500 mb-0.5">Daqiiqo/xiisad</span>
+                            <input
+                              type="number"
+                              min={10}
+                              max={180}
+                              value={q.minutes}
+                              onChange={(e) => set({ minutes: e.target.value })}
+                              className="w-full px-2 py-1 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded text-center"
+                            />
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!times}
+                          onClick={() => times && setCfgDraft({ ...cfgDraft, shifts: { ...cfgDraft.shifts, [sh.key]: { ...sc, times } } })}
+                          className="w-full px-2 py-1.5 rounded font-semibold text-[#005A51] dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 disabled:opacity-40"
+                        >
+                          Xisaabi waqtiyada
+                        </button>
+                      </div>
+                    );
+                  })()}
                   {Array.from({ length: sc.periods }, (_, i) => (
                     <label key={i} className="flex items-center gap-2">
                       <span className="w-14 text-slate-500">Cashar {i + 1}</span>
@@ -1038,7 +1138,7 @@ export const TimetableModule: React.FC = () => {
               <Lock className="w-3 h-3" /> Macallinku Subax iyo Galab wuu dhigi karaa; isku xilli laba fasal kuma dhigi karo.
             </p>
             <button
-              onClick={() => saveTimetableConfig(cfgDraft)}
+              onClick={saveConfig}
               className="inline-flex items-center gap-1.5 px-4 py-2 font-bold text-white bg-[#005A51] hover:bg-[#004841] rounded-lg"
             >
               <Save className="w-3.5 h-3.5" /> Keydi dejinta
