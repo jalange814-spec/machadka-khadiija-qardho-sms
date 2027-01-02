@@ -59,7 +59,7 @@ export const StudentTimetable: React.FC<{ classId: string; todayOnly?: boolean; 
             <div className="flex items-center justify-between gap-2 mb-3">
               <h4 className="text-[15px] font-extrabold text-[#0F2A27] dark:text-slate-100">
                 {todayOnly ? 'Casharada Maanta' : d}{' '}
-                <span className="text-[12px] font-semibold text-slate-500 dark:text-slate-400">{todayOnly ? d : DAY_AR[d]}</span>
+                <span className="font-arabic text-[18px] font-bold text-slate-500 dark:text-slate-400" lang="ar">{DAY_AR[d] || d}</span>
               </h4>
               {todayOnly && onOpenWeek ? (
                 <button
@@ -103,17 +103,16 @@ export const StudentTimetable: React.FC<{ classId: string; todayOnly?: boolean; 
                         {s.period}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className={`text-[14px] font-bold truncate ${live ? 'text-white' : 'text-slate-900 dark:text-slate-100'}`}>
-                          {sub?.nameSomali || sub?.nameArabic || 'Maado'}
-                          {sub?.nameArabic && sub.nameArabic !== sub.nameSomali && (
-                            <span className={`ml-1.5 text-[12px] font-semibold ${live ? 'text-[#A7D7D1]' : 'text-slate-500 dark:text-slate-400'}`} dir="rtl">
-                              {sub.nameArabic}
-                            </span>
-                          )}
+                        <p
+                          className={`font-arabic text-[20px] leading-[1.5] font-bold text-left truncate ${live ? 'text-white' : 'text-slate-900 dark:text-slate-100'}`}
+                          dir="rtl"
+                          lang="ar"
+                        >
+                          {sub?.nameArabic || sub?.nameSomali || 'Maado'}
                         </p>
-                        {who && (
-                          <p className={`text-[12px] truncate ${live ? 'text-[#A7D7D1]' : 'text-slate-500 dark:text-slate-400'}`}>{who}</p>
-                        )}
+                        <p className={`text-[12px] truncate ${live ? 'text-[#A7D7D1]' : 'text-slate-500 dark:text-slate-400'}`}>
+                          {[sub?.nameSomali !== sub?.nameArabic && sub?.nameSomali, who].filter(Boolean).join(' · ')}
+                        </p>
                       </div>
                       <div className="text-right shrink-0">
                         <span className={`block text-[11px] font-bold font-mono-numbers ${live ? 'text-white' : 'text-[#005A51] dark:text-teal-300'}`}>

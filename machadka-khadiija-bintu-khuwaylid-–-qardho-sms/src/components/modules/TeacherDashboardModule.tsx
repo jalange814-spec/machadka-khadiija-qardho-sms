@@ -336,11 +336,17 @@ export const TeacherDashboardModule: React.FC = () => {
                               {s.period}
                             </span>
                             <div className="min-w-0 flex-1">
-                              <p className={`text-[13px] font-bold truncate ${isToday ? 'text-white' : 'text-slate-900 dark:text-slate-100'}`} dir="auto">
+                              <p className={`font-arabic text-[19px] leading-[1.5] font-bold truncate ${isToday ? 'text-white' : 'text-slate-900 dark:text-slate-100'}`} dir="rtl" lang="ar" style={{ textAlign: 'left' }}>
                                 {sub ? sub.nameArabic || sub.nameSomali : s.subjectId}
                               </p>
-                              <p className={`text-[11px] truncate ${isToday ? 'text-[#A7D7D1]' : 'text-slate-500 dark:text-slate-400'}`} dir="auto">
-                                {cls ? `${cls.name} · ${cls.shift || 'Subax'}` : s.classId}
+                              <p className={`text-[11px] truncate ${isToday ? 'text-[#A7D7D1]' : 'text-slate-500 dark:text-slate-400'}`}>
+                                {cls ? (
+                                  <>
+                                    <bdi className="font-arabic text-[15px]" lang="ar">{cls.name}</bdi> · {cls.shift || 'Subax'}
+                                  </>
+                                ) : (
+                                  s.classId
+                                )}
                                 {s.roomNumber ? ` · ${s.roomNumber}` : ''}
                               </p>
                             </div>
@@ -416,11 +422,17 @@ export const TeacherDashboardModule: React.FC = () => {
                         xiis
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className={`text-[14px] font-bold truncate ${st === 'now' ? 'text-white' : 'text-slate-900 dark:text-slate-100'}`} dir="auto">
+                        <p className={`font-arabic text-[20px] leading-[1.5] font-bold truncate ${st === 'now' ? 'text-white' : 'text-slate-900 dark:text-slate-100'}`} dir="rtl" lang="ar" style={{ textAlign: 'left' }}>
                           {sub ? sub.nameArabic || sub.nameSomali : s.subjectId}
                         </p>
-                        <p className={`text-[11px] font-semibold truncate ${muted}`} dir="auto">
-                          {cls ? `${cls.name} · ${cls.shift || 'Subax'}` : s.classId}
+                        <p className={`text-[11px] font-semibold truncate ${muted}`}>
+                          {cls ? (
+                                  <>
+                                    <bdi className="font-arabic text-[15px]" lang="ar">{cls.name}</bdi> · {cls.shift || 'Subax'}
+                                  </>
+                                ) : (
+                                  s.classId
+                                )}
                           {s.roomNumber ? (
                             <span className="inline-flex items-center gap-0.5 ml-2">
                               <MapPin className="w-3 h-3" />

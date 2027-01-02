@@ -7,6 +7,7 @@ import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { TimetableImport, TimetableImportResult } from './TimetableImport';
+import { time12 } from '../../utils/lessonTime';
 import { buildTimes, downloadTimetableExcel } from '../../utils/timetableTemplate';
 import { SchoolClass, StudyShift, Subject, TimetableConfig, TimetableSlot } from '../../types';
 import {
@@ -54,6 +55,9 @@ const PALETTE = [
   '#E53935', '#43A047', '#1E88E5', '#F06292', '#FB8C00', '#8E24AA', '#00897B', '#C0CA33',
   '#3949AB', '#6D4C41', '#00ACC1', '#D81B60', '#7CB342', '#5E35B1', '#F4511E', '#546E7A',
 ];
+const DAY_AR: Record<string, string> = {
+  Sabti: 'السبت', Axad: 'الأحد', Isniin: 'الاثنين', Talaado: 'الثلاثاء', Arbaco: 'الأربعاء', Khamiis: 'الخميس',
+};
 const LIGHT = new Set(['#C0CA33', '#7CB342', '#F06292', '#FB8C00']);
 const norm = (v: string | undefined) => (v || '').replace(/\s+/g, ' ').trim().toLowerCase();
 const colorFor = (name: string) => {
@@ -393,15 +397,16 @@ export const TimetableModule: React.FC = () => {
   const printHtml = (title: string, body: string) => {
     const w = window.open('', '_blank');
     if (!w) return showToast('Daaqadda daabacaadda waa la xannibay (pop-up).');
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Plus+Jakarta+Sans:wght@400;700&display=swap"><style>
       @page { size: A4 landscape; margin: 10mm; }
-      body { font-family: Arial, sans-serif; color: #0f172a; }
+      body { font-family: 'Plus Jakarta Sans', Arial, sans-serif; color: #0f172a; }
+      .ar { font-family: 'Amiri', 'Traditional Arabic', 'Sakkal Majalla', serif; }
       h1 { font-size: 16px; margin: 0 0 2px; } h2 { font-size: 13px; margin: 0 0 8px; color: #005A51; }
-      table { border-collapse: collapse; width: 100%; margin-bottom: 14px; page-break-inside: avoid; }
+      table { border-collapse: collapse; table-layout: fixed; width: 100%; margin-bottom: 14px; page-break-inside: avoid; }
       th, td { border: 1px solid #94a3b8; padding: 4px; text-align: center; font-size: 11px; }
       th { background: #e2e8f0; } td.c { color: #fff; font-weight: bold; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .pg { page-break-after: always; } .muted { color: #64748b; font-weight: normal; font-size: 10px; }
-    </style></head><body>${body}<script>window.onload=()=>{window.print();}</script></body></html>`);
+    </style></head><body>${body}<script>window.onload=()=>{document.fonts.ready.then(()=>window.print());}</script></body></html>`);
     w.document.close();
   };
   const header = (sub: string) =>
@@ -409,9 +414,9 @@ export const TimetableModule: React.FC = () => {
 
   const gridHtml = (sh: StudyShift, cellFor: (day: Day, p: number) => TimetableSlot[], showClass: boolean) => {
     const times = timesOf(sh);
-    let h = `<table><tr><th>Maalin</th>${Array.from({ length: periodsOf(sh) }, (_, i) => `<th>${i + 1}<div class="muted">${times[i] || ''}</div></th>`).join('')}</tr>`;
+    let h = `<table dir="rtl"><tr><th class="ar" style="font-size:18px">اليوم</th>${Array.from({ length: periodsOf(sh) }, (_, i) => `<th><span class="ar" style="font-size:17px">الحصة ${i + 1}</span><div class="muted" dir="ltr">${time12(times[i] || '')}</div></th>`).join('')}</tr>`;
     config.days.forEach((d) => {
-      h += `<tr><th>${d}</th>`;
+      h += `<tr><th class="ar" style="font-size:18px">${DAY_AR[d] || d}</th>`;
       for (let p = 1; p <= periodsOf(sh); p++) {
         const arr = cellFor(d, p);
         if (arr.length === 0) h += '<td></td>';
@@ -419,7 +424,7 @@ export const TimetableModule: React.FC = () => {
           const s = arr[0];
           const sub = subjectById.get(s.subjectId);
           const extra = showClass ? classLabel(classById.get(s.classId)) : teacherById.get(s.teacherId)?.fullName || s.teacherName || '';
-          h += `<td class="c" style="background:${colorFor(sub?.nameSomali || '?')}">${sub?.nameSomali || '?'}<div style="font-weight:normal;font-size:9px">${extra}</div></td>`;
+          h += `<td class="c" style="background:${colorFor(sub?.nameSomali || '?')}"><div class="ar" style="font-size:19px;line-height:1.4">${sub?.nameArabic || sub?.nameSomali || '?'}</div><div dir="auto" style="font-weight:normal;font-size:11px">${extra}</div></td>`;
         }
       }
       h += '</tr>';
