@@ -22,6 +22,7 @@ export const BottomTabBar: React.FC = () => {
       { key: 'portal_overview', label: 'Home', icon: Home, module: 'student_portal', tab: 'overview' },
       { key: 'portal_exams', label: 'Natiijo', icon: Award, module: 'student_portal', tab: 'exams' },
       { key: 'portal_attendance', label: 'Xaadirin', icon: CalendarCheck, module: 'student_portal', tab: 'attendance' },
+      { key: 'portal_timetable', label: 'Jadwal', icon: CalendarDays, module: 'student_portal', tab: 'timetable' },
       { key: 'portal_fees', label: 'Lacag', icon: Wallet, module: 'student_portal', tab: 'fees' },
     ];
   } else if (currentRole === 'Teacher') {

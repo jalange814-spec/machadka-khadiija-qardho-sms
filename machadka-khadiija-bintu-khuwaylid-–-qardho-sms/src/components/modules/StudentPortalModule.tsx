@@ -16,6 +16,7 @@ import { PortalLoginModule } from './PortalLoginModule';
 import { HonorRoll } from '../HonorRoll';
 import { CountUp, GREETING, dayPartOf, hijriLabel, motivationFor, useNow } from '../common/PortalGreeting';
 import { AppGrid } from '../common/AppGrid';
+import { StudentTimetable } from '../common/StudentTimetable';
 import { makeSittingClass } from '../../utils/resultClass';
 import { classResult } from '../../utils/classAverage';
 
@@ -70,7 +71,7 @@ export const StudentPortalModule: React.FC = () => {
     payments,
     announcements,
     markAnnouncementRead,
-    timetable,
+    navigateToSubmenu,
     settings,
     currentRole,
     currentUser,
@@ -394,7 +395,6 @@ export const StudentPortalModule: React.FC = () => {
   const studentAttendance = attendance.filter((a) => a.studentId === currentStudent.id);
   const studentInvoices = invoices.filter((i) => i.studentId === currentStudent.id);
   const studentPayments = payments.filter((p) => p.studentId === currentStudent.id);
-  const studentTimetable = timetable.filter((t) => t.classId === currentStudent.classId);
   const studentAnnouncements = announcements.filter((a) => {
     if (currentRole === 'Parent') {
       return a.targetAudience === 'All' || a.targetAudience === 'Parents' || a.targetAudience === 'Students';
@@ -624,6 +624,7 @@ export const StudentPortalModule: React.FC = () => {
       {activeTab === 'overview' && (
         <div className="space-y-5">
           <AppGrid />
+          <StudentTimetable classId={currentStudent.classId} todayOnly onOpenWeek={() => navigateToSubmenu('student_portal', 'timetable', undefined, 'portal_timetable')} />
           <HonorRoll temporary />
           {/* KPIs */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1123,64 +1124,7 @@ export const StudentPortalModule: React.FC = () => {
             </h3>
             {studentClass?.roomNumber && <span className="font-mono-numbers text-slate-500">Qolka: {studentClass.roomNumber}</span>}
           </div>
-          {studentTimetable.length === 0 ? (
-            <p className="text-slate-500">Fasalkaaga weli jadwal looma gelin.</p>
-          ) : (
-            (() => {
-              const DAY_ORDER = ['Sabti', 'Axad', 'Isniin', 'Talaado', 'Arbaco', 'Khamiis'] as const;
-              const DAY_AR: Record<string, string> = { Sabti: 'السبت', Axad: 'الأحد', Isniin: 'الاثنين', Talaado: 'الثلاثاء', Arbaco: 'الأربعاء', Khamiis: 'الخميس' };
-              const days = DAY_ORDER.filter((d) => studentTimetable.some((t) => t.day === d));
-              const maxP = Math.max(...studentTimetable.map((t) => t.period));
-              const at = (d: string, p: number) => studentTimetable.find((t) => t.day === d && t.period === p);
-              const timeOf = (p: number) => studentTimetable.find((t) => t.period === p && t.timeRange)?.timeRange || '';
-              return (
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-center min-w-[520px]">
-                    <thead>
-                      <tr className="bg-[#005A51] text-white">
-                        <th className="p-2 text-left">Maalinta</th>
-                        {Array.from({ length: maxP }, (_, i) => (
-                          <th key={i} className="p-2">
-                            Xiisadda {i + 1}
-                            {timeOf(i + 1) && <div className="text-[9px] font-normal opacity-80">{timeOf(i + 1)}</div>}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {days.map((d) => (
-                        <tr key={d} className="border-b border-slate-100 dark:border-slate-800">
-                          <td className="p-2 text-left font-bold text-[#005A51] dark:text-teal-400 whitespace-nowrap">
-                            {d} <span className="text-slate-400 font-normal">{DAY_AR[d]}</span>
-                          </td>
-                          {Array.from({ length: maxP }, (_, i) => {
-                            const slot = at(d, i + 1);
-                            const sub = slot ? subjects.find((x) => x.id === slot.subjectId) : undefined;
-                            return (
-                              <td key={i} className="p-1.5">
-                                {slot ? (
-                                  <div className="rounded-lg bg-teal-50 dark:bg-teal-950/40 border border-teal-100 dark:border-teal-900 px-2 py-1.5">
-                                    <div className="font-bold text-slate-900 dark:text-slate-100" dir="rtl">
-                                      {sub?.nameArabic || sub?.nameSomali || 'Maado'}
-                                    </div>
-                                    {sub?.nameArabic && sub?.nameSomali && sub.nameSomali !== sub.nameArabic && (
-                                      <div className="text-[10px] text-slate-500">{sub.nameSomali}</div>
-                                    )}
-                                  </div>
-                                ) : (
-                                  <span className="text-slate-300">—</span>
-                                )}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              );
-            })()
-          )}
+          <StudentTimetable classId={currentStudent.classId} />
         </div>
       )}
 

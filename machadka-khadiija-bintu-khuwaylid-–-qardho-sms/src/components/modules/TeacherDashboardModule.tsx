@@ -9,6 +9,7 @@
 import { schoolBrand } from '../../utils/schoolBrand';
 import React, { useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { time12 } from '../../utils/lessonTime';
 import {
   CalendarCheck,
   Award,
@@ -344,7 +345,7 @@ export const TeacherDashboardModule: React.FC = () => {
                               </p>
                             </div>
                             <span className={`text-[11px] font-bold font-mono-numbers shrink-0 ${isToday ? 'text-[#FFD580]' : 'text-[#005A51] dark:text-teal-300'}`}>
-                              {s.timeRange}
+                              {time12(s.timeRange)}
                             </span>
                           </li>
                         );
@@ -368,9 +369,18 @@ export const TeacherDashboardModule: React.FC = () => {
                 <h3 className="text-[15px] font-bold text-[#0F2A27] dark:text-slate-100">Jadwalkaaga Maanta</h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">{dayName}</p>
               </div>
-              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#E6F6F4] text-[#005A51] dark:bg-teal-950/60 dark:text-teal-300">
-                {todaySlots.length} cashar
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#E6F6F4] text-[#005A51] dark:bg-teal-950/60 dark:text-teal-300">
+                  {todaySlots.length} cashar
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigateToSubmenu('dashboard', 'my_timetable', undefined, 'dashboard_my_timetable')}
+                  className="inline-flex items-center gap-1 text-[12px] font-bold px-3 py-2 rounded-xl bg-[#005A51] text-white hover:bg-[#004841]"
+                >
+                  <CalendarDays className="w-4 h-4" /> Toddobaadka
+                </button>
+              </div>
             </div>
             {todaySlots.length === 0 ? (
               <div className="rounded-2xl bg-[#F2F7F6] dark:bg-slate-800/60 px-4 py-6 text-center">
@@ -421,7 +431,7 @@ export const TeacherDashboardModule: React.FC = () => {
                       </div>
                       <div className="text-right shrink-0">
                         <p className={`text-[12px] font-bold font-mono-numbers ${st === 'now' ? 'text-white' : 'text-[#005A51] dark:text-teal-300'}`}>
-                          {s.timeRange}
+                          {time12(s.timeRange)}
                         </p>
                         {st === 'now' && (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FCA700]">
